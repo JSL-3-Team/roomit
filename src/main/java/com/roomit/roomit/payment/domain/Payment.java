@@ -1,6 +1,8 @@
 package com.roomit.roomit.payment.domain;
 
 
+import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.payment.exception.PaymentErrorCode;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -86,14 +88,14 @@ public class Payment {
 
     public void startApproval(){
         if (this.status != PaymentStatus.READY) {
-            throw new IllegalStateException("결제 준비 상태에서만 시작할 수 있습니다.");
+            throw new BusinessException(PaymentErrorCode.PAYMENT_APPROVAL_NOT_ALLOWED);
         }
         this.status = PaymentStatus.IN_PROGRESS;
     }
 
     public void approve(String paymentKey, String method, String easyPayProvider,OffsetDateTime approvedAt, String rawResponse){
         if (this.status != PaymentStatus.IN_PROGRESS){
-            throw new IllegalStateException("승인 처리 중인 결제만 완료할 수 있습니다.");
+            throw new BusinessException(PaymentErrorCode.PAYMENT_COMPLETION_NOT_ALLOWED);
         }
         this.paymentKey = paymentKey;
         this.method = method;
@@ -105,7 +107,7 @@ public class Payment {
 
     public void fail(String failCode, String failMessage) {
         if (this.status != PaymentStatus.READY && this.status != PaymentStatus.IN_PROGRESS){
-            throw new IllegalStateException("결제 준비 또는 승인 처리 중인 결제만 실패 처리할 수 있습니다");
+            throw new BusinessException(PaymentErrorCode.PAYMENT_FAIL_NOT_ALLOWED);
         }
         this.failCode = failCode;
         this.failMessage = failMessage;
@@ -114,21 +116,21 @@ public class Payment {
 
     public void expire() {
         if (this.status != PaymentStatus.READY) {
-            throw new IllegalStateException("결제 준비 상태에서만 만료 처리를할 수 있습니다.");
+            throw new BusinessException(PaymentErrorCode.PAYMENT_EXPIRE_NOT_ALLOWED);
         }
         this.status = PaymentStatus.EXPIRED;
     }
 
     public void startCancel() {
         if (this.status != PaymentStatus.DONE) {
-            throw new IllegalStateException("결제 완료 상태에서만 취소를 시작할 수 있습니다.");
+            throw new BusinessException(PaymentErrorCode.PAYMENT_CANCEL_NOT_ALLOWED);
         }
         this.status = PaymentStatus.CANCEL_IN_PROGRESS;
     }
 
     public void cancel() {
         if (this.status != PaymentStatus.CANCEL_IN_PROGRESS) {
-            throw new IllegalStateException("취소 처리 중인 결제만 취소 완료할 수 있습니다.");
+            throw new BusinessException(PaymentErrorCode.PAYMENT_CANCEL_COMPLETION_NOT_ALLOWED);
         }
         this.status = PaymentStatus.CANCELED;
     }
