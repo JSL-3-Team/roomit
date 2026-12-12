@@ -75,4 +75,61 @@ public class Payment {
     @Column(name = "raw_response")
     private String rawResponse;
 
+    public Payment(String orderId, Long reservationId, Long memberId, Long amount, OffsetDateTime expiredAt){
+        this.orderId = orderId;
+        this.reservationId = reservationId;
+        this.memberId = memberId;
+        this.amount = amount;
+        this.expiredAt = expiredAt;
+        this.status = PaymentStatus.READY;
+    }
+
+    public void startApproval(){
+        if (this.status != PaymentStatus.READY) {
+            throw new IllegalStateException("결제 준비 상태에서만 시작할 수 있습니다.");
+        }
+        this.status = PaymentStatus.IN_PROGRESS;
+    }
+
+    public void approve(String paymentKey, String method, String easyPayProvider,OffsetDateTime approvedAt, String rawResponse){
+        if (this.status != PaymentStatus.IN_PROGRESS){
+            throw new IllegalStateException("승인 처리 중인 결제만 완료할 수 있습니다.");
+        }
+        this.paymentKey = paymentKey;
+        this.method = method;
+        this.easyPayProvider = easyPayProvider;
+        this.approvedAt = approvedAt;
+        this.rawResponse = rawResponse;
+        this.status = PaymentStatus.DONE;
+    }
+
+    public void fail(String failCode, String failMessage) {
+        if (this.status != PaymentStatus.READY && this.status != PaymentStatus.IN_PROGRESS){
+            throw new IllegalStateException("결제 준비 또는 승인 처리 중인 결제만 실패 처리할 수 있습니다");
+        }
+        this.failCode = failCode;
+        this.failMessage = failMessage;
+        this.status = PaymentStatus.FAILED;
+    }
+
+    public void expire() {
+        if (this.status != PaymentStatus.READY) {
+            throw new IllegalStateException("결제 준비 상태에서만 만료 처리를할 수 있습니다.");
+        }
+        this.status = PaymentStatus.EXPIRED;
+    }
+
+    public void startCancel() {
+        if (this.status != PaymentStatus.DONE) {
+            throw new IllegalStateException("결제 완료 상태에서만 취소를 시작할 수 있습니다.");
+        }
+        this.status = PaymentStatus.CANCEL_IN_PROGRESS;
+    }
+
+    public void cancel() {
+        if (this.status != PaymentStatus.CANCEL_IN_PROGRESS) {
+            throw new IllegalStateException("취소 처리 중인 결제만 취소 완료할 수 있습니다.");
+        }
+        this.status = PaymentStatus.CANCELED;
+    }
 }
