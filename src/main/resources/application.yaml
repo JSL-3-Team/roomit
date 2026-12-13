@@ -11,3 +11,5 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+toss:
+  secret-key: ${TOSS_SECRET_KEY:}
