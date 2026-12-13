@@ -1,11 +1,13 @@
 package com.roomit.roomit.payment.client;
 
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.web.client.HttpClientErrorException;
 
+@Disabled("토스 서버에 직접 요청하는 수동 확인용")
 @SpringBootTest
 public class TossPaymentsClientTests {
 
