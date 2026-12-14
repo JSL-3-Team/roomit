@@ -1,6 +1,7 @@
 package com.roomit.roomit.payment.controller;
 
 import com.roomit.roomit.global.response.ApiResponse;
+import com.roomit.roomit.payment.controller.dto.PaymentConfirmRequest;
 import com.roomit.roomit.payment.controller.dto.PaymentPrepareRequest;
 import com.roomit.roomit.payment.controller.dto.PaymentPrepareResponse;
 import com.roomit.roomit.payment.service.PaymentService;
@@ -26,4 +27,13 @@ public class PaymentController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>(HttpStatus.CREATED, "결제 준비에 성공했습니다.", data));
     }
+
+    @PostMapping("/confirm")
+    public ResponseEntity<ApiResponse<Void>> confirm(@Valid @RequestBody PaymentConfirmRequest request){
+        paymentService.confirm(request);
+        return ResponseEntity.status(HttpStatus.OK).body(
+                new ApiResponse<>(HttpStatus.OK, "결제 승인에 성공했습니다.", null));
+    }
+
+
 }

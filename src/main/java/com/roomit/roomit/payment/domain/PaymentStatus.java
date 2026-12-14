@@ -8,5 +8,4 @@ public enum PaymentStatus {
     EXPIRED,
     CANCEL_IN_PROGRESS,
     CANCELED
-
 }
