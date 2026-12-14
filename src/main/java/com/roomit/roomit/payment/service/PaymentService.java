@@ -2,6 +2,7 @@ package com.roomit.roomit.payment.service;
 
 
 import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.payment.controller.dto.PaymentConfirmRequest;
 import com.roomit.roomit.payment.controller.dto.PaymentPrepareRequest;
 import com.roomit.roomit.payment.controller.dto.PaymentPrepareResponse;
 import com.roomit.roomit.payment.domain.Payment;
@@ -44,4 +45,10 @@ public class PaymentService {
 
         return PaymentPrepareResponse.from(payment);
     }
+
+    @Transactional
+    public void confirm(PaymentConfirmRequest request) {
+
+    }
+
 }

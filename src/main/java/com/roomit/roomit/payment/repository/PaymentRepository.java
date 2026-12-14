@@ -14,5 +14,6 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     @Query(value = "SELECT total_price FROM reservation WHERE reservation_id = :reservationId",
     nativeQuery = true)
     Optional<Long> findReservationTotalPrice(@Param("reservationId") Long reservationId);
+    Optional<Payment> findByOrderId(String orderId);
 
 }
