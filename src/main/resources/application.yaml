@@ -11,6 +11,8 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+toss:
+  secret-key: ${TOSS_SECRET_KEY:}
   data:
     redis:
       host: ${REDIS_HOST:localhost}

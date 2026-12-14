@@ -1,0 +1,117 @@
+package com.roomit.roomit.payment.service;
+
+
+import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.payment.client.TossPaymentsClient;
+import com.roomit.roomit.payment.client.dto.TossConfirmResponse;
+import com.roomit.roomit.payment.controller.dto.PaymentConfirmRequest;
+import com.roomit.roomit.payment.controller.dto.PaymentFailRequest;
+import com.roomit.roomit.payment.controller.dto.PaymentPrepareRequest;
+import com.roomit.roomit.payment.controller.dto.PaymentPrepareResponse;
+import com.roomit.roomit.payment.domain.Payment;
+import com.roomit.roomit.payment.domain.PaymentHistory;
+import com.roomit.roomit.payment.domain.PaymentStatus;
+import com.roomit.roomit.payment.exception.PaymentErrorCode;
+import com.roomit.roomit.payment.repository.PaymentHistoryRepository;
+import com.roomit.roomit.payment.repository.PaymentRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.time.OffsetDateTime;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class PaymentService {
+
+    private final PaymentRepository paymentRepository;
+    private final PaymentHistoryRepository paymentHistoryRepository;
+    private final TossPaymentsClient tossPaymentsClient;
+    private final JsonMapper jsonMapper;
+
+    @Transactional
+    public PaymentPrepareResponse prepare(PaymentPrepareRequest request) {
+        Long amount = paymentRepository.findReservationTotalPrice(request.reservationId())
+                .orElseThrow(() -> new BusinessException(PaymentErrorCode.RESERVATION_NOT_FOUND));
+
+        String orderId = UUID.randomUUID().toString();
+
+        OffsetDateTime expiredAt = OffsetDateTime.now().plusMinutes(10);
+        Payment payment = new Payment(orderId, request.reservationId(), request.memberId(), amount, expiredAt);
+
+        paymentRepository.save(payment);
+
+        PaymentHistory history = new PaymentHistory(payment.getId(), null, PaymentStatus.READY, "PAYMENT_PREPARED", null);
+        paymentHistoryRepository.save(history);
+
+
+
+        return PaymentPrepareResponse.from(payment);
+    }
+
+    @Transactional
+    public void confirm(PaymentConfirmRequest request) {
+        // ① 결제 찾기
+
+        Payment payment = paymentRepository.findByOrderId(request.orderId())
+                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+
+        // ② 금액 비교
+
+        if(!request.amount().equals(payment.getAmount())) {
+            throw new BusinessException(PaymentErrorCode.PAYMENT_AMOUNT_MISMATCH);
+        }
+
+        // ③ 승인 시작 (startApproval)
+        payment.startApproval();
+        // ④ 토스 승인 요청
+        String response = tossPaymentsClient.confirm(
+                request.paymentKey(),
+                payment.getOrderId(),
+                payment.getAmount()
+        );
+        // ⑤ 승인 완료 (approve) + 이력
+        TossConfirmResponse toss = jsonMapper.readValue(response, TossConfirmResponse.class);
+
+        String easyPayProvider = (toss.easyPay() != null) ? toss.easyPay().provider() : null;
+
+        payment.approve(
+                request.paymentKey(),
+                toss.method(),
+                easyPayProvider,
+                toss.approvedAt(),
+                response
+        );
+
+        PaymentHistory startedHistory =
+                new PaymentHistory(payment.getId(), PaymentStatus.READY, PaymentStatus.IN_PROGRESS, "PAYMENT_APPROVAL_STARTED", null);
+        paymentHistoryRepository.save(startedHistory);
+
+        PaymentHistory approvedHistory =
+                new PaymentHistory(payment.getId(), PaymentStatus.IN_PROGRESS, PaymentStatus.DONE, "PAYMENT_APPROVAL_APPROVED", null);
+        paymentHistoryRepository.save(approvedHistory);
+
+    }
+    @Transactional
+    public void fail(PaymentFailRequest request) {
+        // ① 결제 찾기
+        Payment payment = paymentRepository.findByOrderId(request.orderId())
+                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+        // ② 바뀌기 전 상태 기억해 두기
+
+        PaymentStatus beforeStatus = payment.getStatus();
+
+        // ③ 실패 처리
+        payment.fail(request.code(), request.message());
+
+        // ④ 이력 저장
+
+        PaymentHistory failedHistory =
+                new PaymentHistory(payment.getId(), beforeStatus, PaymentStatus.FAILED, "PAYMENT_FAILED", request.message());
+        paymentHistoryRepository.save(failedHistory);
+    }
+
+}

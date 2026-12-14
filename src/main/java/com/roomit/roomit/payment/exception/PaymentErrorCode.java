@@ -1,0 +1,26 @@
+package com.roomit.roomit.payment.exception;
+
+import com.roomit.roomit.global.exception.ErrorCode;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+
+@Getter
+@RequiredArgsConstructor
+public enum PaymentErrorCode implements ErrorCode {
+    PAYMENT_APPROVAL_NOT_ALLOWED(HttpStatus.CONFLICT, "결제 준비 상태에서만 승인을 시작할 수 있습니다."),
+    PAYMENT_COMPLETION_NOT_ALLOWED(HttpStatus.CONFLICT, "승인 처리 중인 결제만 완료할 수 있습니다."),
+    PAYMENT_FAIL_NOT_ALLOWED(HttpStatus.CONFLICT, "결제 준비 또는 승인 처리 중인 결제만 실패 처리할 수 있습니다."),
+    PAYMENT_EXPIRE_NOT_ALLOWED(HttpStatus.CONFLICT, "결제 준비 상태에서만 만료 처리할 수 있습니다."),
+    PAYMENT_CANCEL_NOT_ALLOWED(HttpStatus.CONFLICT, "결제 완료 상태에서만 취소를 시작할 수 있습니다."),
+    PAYMENT_CANCEL_COMPLETION_NOT_ALLOWED(HttpStatus.CONFLICT, "취소 처리 중인 결제만 취소 완료할 수 있습니다."),
+    RESERVATION_NOT_FOUND(HttpStatus.NOT_FOUND, "결제할 예약을 찾을 수 없습니다."),
+    PAYMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "결제 정보를 찾을 수 없습니다."),
+    PAYMENT_AMOUNT_MISMATCH(HttpStatus.BAD_REQUEST, "결제 금액이 일치하지 않습니다.");
+
+
+
+
+    private final HttpStatus status;
+    private final String message;
+}
