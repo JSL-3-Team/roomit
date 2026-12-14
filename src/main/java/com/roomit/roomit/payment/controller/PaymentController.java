@@ -2,6 +2,7 @@ package com.roomit.roomit.payment.controller;
 
 import com.roomit.roomit.global.response.ApiResponse;
 import com.roomit.roomit.payment.controller.dto.PaymentConfirmRequest;
+import com.roomit.roomit.payment.controller.dto.PaymentFailRequest;
 import com.roomit.roomit.payment.controller.dto.PaymentPrepareRequest;
 import com.roomit.roomit.payment.controller.dto.PaymentPrepareResponse;
 import com.roomit.roomit.payment.service.PaymentService;
@@ -35,5 +36,12 @@ public class PaymentController {
                 new ApiResponse<>(HttpStatus.OK, "결제 승인에 성공했습니다.", null));
     }
 
+
+    @PostMapping("/fail")
+    public ResponseEntity<ApiResponse<Void>> fail(@Valid @RequestBody PaymentFailRequest request){
+        paymentService.fail(request);
+        return ResponseEntity.status(HttpStatus.OK).body(
+                new ApiResponse<>(HttpStatus.OK, "결제 실패 처리가 완료되었습니다.", null));
+    }
 
 }

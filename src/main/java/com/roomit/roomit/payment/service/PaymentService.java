@@ -5,6 +5,7 @@ import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.payment.client.TossPaymentsClient;
 import com.roomit.roomit.payment.client.dto.TossConfirmResponse;
 import com.roomit.roomit.payment.controller.dto.PaymentConfirmRequest;
+import com.roomit.roomit.payment.controller.dto.PaymentFailRequest;
 import com.roomit.roomit.payment.controller.dto.PaymentPrepareRequest;
 import com.roomit.roomit.payment.controller.dto.PaymentPrepareResponse;
 import com.roomit.roomit.payment.domain.Payment;
@@ -92,6 +93,25 @@ public class PaymentService {
         PaymentHistory approvedHistory =
                 new PaymentHistory(payment.getId(), PaymentStatus.IN_PROGRESS, PaymentStatus.DONE, "PAYMENT_APPROVAL_APPROVED", null);
         paymentHistoryRepository.save(approvedHistory);
+
+    }
+    @Transactional
+    public void fail(PaymentFailRequest request) {
+        // ① 결제 찾기
+        Payment payment = paymentRepository.findByOrderId(request.orderId())
+                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+        // ② 바뀌기 전 상태 기억해 두기
+
+        PaymentStatus beforeStatus = payment.getStatus();
+
+        // ③ 실패 처리
+        payment.fail(request.code(), request.message());
+
+        // ④ 이력 저장
+
+        PaymentHistory failedHistory =
+                new PaymentHistory(payment.getId(), beforeStatus, PaymentStatus.FAILED, "PAYMENT_FAILED", request.message());
+        paymentHistoryRepository.save(failedHistory);
     }
 
 }
