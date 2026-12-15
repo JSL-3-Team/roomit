@@ -2,6 +2,7 @@ package com.roomit.roomit.member.service;
 
 import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.member.domain.Member;
+import com.roomit.roomit.member.domain.MemberState;
 import com.roomit.roomit.member.exception.MemberErrorCode;
 import com.roomit.roomit.member.repository.MemberRepository;
 import lombok.RequiredArgsConstructor;
@@ -18,14 +19,29 @@ import java.nio.charset.StandardCharsets;
 @Transactional(readOnly = true)
 public class MemberService {
 
+    private static final int MAX_PASSWORD_BYTES = 72;
+
     private final MemberRepository memberRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailVerificationService emailVerificationService;
 
+    public Member login(String email, String password) {
+        if (password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
+            throw new BusinessException(MemberErrorCode.LOGIN_FAILED);
+        }
+
+        Member member = memberRepository.findByEmail(email)
+                .orElseThrow(() -> new BusinessException(MemberErrorCode.LOGIN_FAILED));
+        if (!passwordEncoder.matches(password, member.getPassword()) || member.getState() != MemberState.ACTIVE) {
+            throw new BusinessException(MemberErrorCode.LOGIN_FAILED);
+        }
+        return member;
+    }
+
     @Transactional
     public Member signup(String email, String name, String password, String phoneNumber, String verificationToken) {
         if (password == null || password.isBlank() || password.length() < 8
-                || password.getBytes(StandardCharsets.UTF_8).length > 72
+                || password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES
                 || !password.matches("(?s).*\\p{Punct}.*")) {
             throw new BusinessException(MemberErrorCode.INVALID_PASSWORD);
         }

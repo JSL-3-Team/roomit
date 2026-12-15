@@ -1,6 +1,7 @@
 package com.roomit.roomit.member.controller;
 
 import com.roomit.roomit.global.response.ApiResponse;
+import com.roomit.roomit.member.controller.dto.MemberLoginRequest;
 import com.roomit.roomit.member.controller.dto.MemberResponse;
 import com.roomit.roomit.member.controller.dto.MemberSignupRequest;
 import com.roomit.roomit.member.service.MemberService;
@@ -32,5 +33,13 @@ public class MemberController {
                 request.email(), request.name(), request.password(), request.phoneNumber(), request.verificationToken()));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>(HttpStatus.CREATED, "회원가입에 성공했습니다.", data));
+    }
+
+    @Operation(summary = "로그인", description = "이메일과 비밀번호를 확인하고 활성 회원 정보를 반환")
+    @PostMapping("/login")
+    public ResponseEntity<ApiResponse<MemberResponse>> login(@Valid @RequestBody MemberLoginRequest request) {
+        MemberResponse data = MemberResponse.from(memberService.login(request.email(), request.password()));
+        return ResponseEntity.ok()
+                .body(new ApiResponse<>(HttpStatus.OK, "로그인에 성공했습니다.", data));
     }
 }
