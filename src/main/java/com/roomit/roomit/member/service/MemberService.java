@@ -38,6 +38,12 @@ public class MemberService {
         return member;
     }
 
+    public Member getActiveMember(long memberId) {
+        return memberRepository.findById(memberId)
+                .filter(member -> member.getState() == MemberState.ACTIVE)
+                .orElseThrow(() -> new BusinessException(MemberErrorCode.AUTHENTICATION_REQUIRED));
+    }
+
     @Transactional
     public Member signup(String email, String name, String password, String phoneNumber, String verificationToken) {
         if (password == null || password.isBlank() || password.length() < 8

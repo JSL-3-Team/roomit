@@ -1,53 +1,117 @@
 package com.roomit.roomit.member.controller;
 
-import com.roomit.roomit.global.exception.GlobalExceptionHandler;
+import com.roomit.roomit.global.config.PasswordConfig;
+import com.roomit.roomit.global.config.SecurityConfig;
+import com.roomit.roomit.global.security.JwtConfig;
+import com.roomit.roomit.global.security.JwtTokenService;
 import com.roomit.roomit.member.domain.Member;
 import com.roomit.roomit.member.domain.MemberState;
 import com.roomit.roomit.member.exception.MemberErrorCode;
 import com.roomit.roomit.member.repository.MemberRepository;
+import com.roomit.roomit.member.service.EmailVerificationService;
 import com.roomit.roomit.member.service.MemberService;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.json.JsonMapper;
 
+import javax.crypto.spec.SecretKeySpec;
+import java.time.Instant;
 import java.util.Optional;
 
-import static org.mockito.Mockito.mock;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@WebMvcTest(MemberController.class)
+@Import({MemberService.class, PasswordConfig.class, SecurityConfig.class, JwtConfig.class, JwtTokenService.class})
 class MemberLoginTests {
 
+    private static final long MEMBER_ID = 42L;
     private static final String EMAIL = "member@example.com";
     private static final String PASSWORD = "correct-password!";
 
-    private final MemberRepository memberRepository = mock(MemberRepository.class);
-    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
+    @MockitoBean
+    private MemberRepository memberRepository;
+
+    @MockitoBean
+    private EmailVerificationService emailVerificationService;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired
     private MockMvc mockMvc;
 
-    @BeforeEach
-    void setUp() {
-        MemberService memberService = new MemberService(memberRepository, passwordEncoder, null);
-        mockMvc = MockMvcBuilders.standaloneSetup(new MemberController(memberService))
-                .setControllerAdvice(new GlobalExceptionHandler())
-                .build();
+    @Autowired
+    private JsonMapper jsonMapper;
+
+    @Autowired
+    private JwtEncoder jwtEncoder;
+
+    @Test
+    void returnsMemberAndAccessTokenAndAcceptsItForProfileLookup() throws Exception {
+        registerMember(PASSWORD);
+
+        String token = accessToken();
+        mockMvc.perform(get("/api/member/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(MEMBER_ID))
+                .andExpect(jsonPath("$.data.email").value(EMAIL))
+                .andExpect(jsonPath("$.data.accessToken").doesNotExist())
+                .andExpect(jsonPath("$.data.password").doesNotExist());
     }
 
     @Test
-    void returnsMemberWithoutPassword() throws Exception {
+    void requiresATokenForProfileLookup() throws Exception {
+        mockMvc.perform(get("/api/member/me"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, startsWith("Bearer")));
+    }
+
+    @Test
+    void rejectsExpiredTokensAndTokensSignedByAnotherKey() throws Exception {
         registerMember(PASSWORD);
 
-        login(PASSWORD)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.email").value(EMAIL))
-                .andExpect(jsonPath("$.data.password").doesNotExist());
+        String expired = encode(jwtEncoder, Instant.now().minusSeconds(5));
+        JwtEncoder otherEncoder = NimbusJwtEncoder.withSecretKey(new SecretKeySpec(new byte[32], "HmacSHA256"))
+                .algorithm(MacAlgorithm.HS256)
+                .build();
+        String wrongSignature = encode(otherEncoder, Instant.now().plusSeconds(900));
+
+        mockMvc.perform(get("/api/member/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/member/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + wrongSignature))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void rejectsPreviouslyIssuedTokenAfterMemberIsSuspended() throws Exception {
+        Member member = registerMember(PASSWORD);
+        String token = accessToken();
+        ReflectionTestUtils.setField(member, "state", MemberState.SUSPENDED);
+
+        mockMvc.perform(get("/api/member/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -80,8 +144,34 @@ class MemberLoginTests {
 
     private Member registerMember(String password) {
         Member member = new Member(EMAIL, "Member", passwordEncoder.encode(password), null);
+        ReflectionTestUtils.setField(member, "id", MEMBER_ID);
         when(memberRepository.findByEmail(EMAIL)).thenReturn(Optional.of(member));
+        when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
         return member;
+    }
+
+    private String accessToken() throws Exception {
+        String response = login(PASSWORD)
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andExpect(jsonPath("$.data.email").value(EMAIL))
+                .andExpect(jsonPath("$.data.password").doesNotExist())
+                .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.data.expiresIn").value(1800))
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+        return jsonMapper.readTree(response).at("/data/accessToken").stringValue();
+    }
+
+    private String encode(JwtEncoder encoder, Instant expiration) {
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer("roomit")
+                .subject(Long.toString(MEMBER_ID))
+                .issuedAt(expiration.minusSeconds(900))
+                .expiresAt(expiration)
+                .build();
+        return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).type("JWT").build(), claims))
+                .getTokenValue();
     }
 
     private void expectLoginFailure(String password) throws Exception {
