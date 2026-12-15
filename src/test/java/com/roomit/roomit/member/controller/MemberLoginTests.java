@@ -2,6 +2,7 @@ package com.roomit.roomit.member.controller;
 
 import com.roomit.roomit.global.config.PasswordConfig;
 import com.roomit.roomit.global.config.SecurityConfig;
+import com.roomit.roomit.global.exception.GlobalErrorCode;
 import com.roomit.roomit.global.security.JwtConfig;
 import com.roomit.roomit.global.security.JwtTokenService;
 import com.roomit.roomit.member.domain.Member;
@@ -33,6 +34,7 @@ import javax.crypto.spec.SecretKeySpec;
 import java.time.Instant;
 import java.util.Optional;
 
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.Mockito.when;
@@ -138,8 +140,20 @@ class MemberLoginTests {
     }
 
     @Test
-    void rejectsBlankPassword() throws Exception {
-        login(" ").andExpect(status().isBadRequest());
+    void reportsInvalidEmailAndBlankPasswordInTheSameResponse() throws Exception {
+        mockMvc.perform(post("/api/member/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"invalid-email","password":" "}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(GlobalErrorCode.VALIDATION_FAILED.getMessage()))
+                .andExpect(jsonPath("$.data.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.data.errors.length()").value(2))
+                .andExpect(jsonPath("$.data.errors[?(@.field == 'email')].code").value(contains("Email")))
+                .andExpect(jsonPath("$.data.errors[?(@.field == 'password')].code").value(contains("NotBlank")))
+                .andExpect(jsonPath("$.data.errors[*].rejectedValue").doesNotExist());
     }
 
     private Member registerMember(String password) {
