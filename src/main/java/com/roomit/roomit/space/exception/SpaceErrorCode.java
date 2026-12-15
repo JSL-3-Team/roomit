@@ -1,0 +1,17 @@
+package com.roomit.roomit.space.exception;
+
+import com.roomit.roomit.global.exception.ErrorCode;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+
+@Getter
+@RequiredArgsConstructor
+public enum SpaceErrorCode implements ErrorCode {
+    SPACE_NOT_FOUND(HttpStatus.NOT_FOUND, "공간을 찾을 수 없습니다."),
+    SPACE_NAME_DUPLICATED(HttpStatus.CONFLICT, "해당 지점에 같은 이름의 공간이 이미 있습니다."),
+    BRANCH_NOT_FOUND(HttpStatus.NOT_FOUND, "지점을 찾을 수 없습니다.");
+
+    private final HttpStatus status;
+    private final String message;
+}
