@@ -32,6 +32,7 @@ public class ReservationService {
         if (!startAt.isBefore(endAt)) {
             throw new BusinessException(ReservationErrorCode.INVALID_TIME_RANGE);
         }
+        validateHourUnit(startAt, endAt);
 
         // TODO: Space 락 조회 (findByIdForUpdate)
         // TODO: space.isAvailable() 검사 -> SPACE_NOT_AVAILABLE
@@ -48,5 +49,20 @@ public class ReservationService {
 
         return reservationRepository.save(Reservation.createPending(
                 memberId, spaceId, startAt, endAt, headcount, memo, pricePerHour, totalPrice));
+    }
+
+    public Reservation findById(Long id) {
+        return reservationRepository.findById(id)
+                .orElseThrow(() -> new BusinessException(ReservationErrorCode.RESERVATION_NOT_FOUND));
+    }
+
+    private void validateHourUnit(OffsetDateTime startAt, OffsetDateTime endAt) {
+        if (!isOnTheHour(startAt) || !isOnTheHour(endAt)) {
+            throw new BusinessException(ReservationErrorCode.INVALID_TIME_UNIT);
+        }
+    }
+
+    private boolean isOnTheHour(OffsetDateTime time) {
+        return time.getMinute() == 0 && time.getSecond() == 0 && time.getNano() == 0;
     }
 }
