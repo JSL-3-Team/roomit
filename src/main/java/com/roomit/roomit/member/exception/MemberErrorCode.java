@@ -9,6 +9,8 @@ import org.springframework.http.HttpStatus;
 @RequiredArgsConstructor
 public enum MemberErrorCode implements ErrorCode {
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 이메일입니다."),
+    LOGIN_FAILED(HttpStatus.UNAUTHORIZED, "로그인할 수 없습니다. 이메일과 비밀번호를 확인해 주세요."),
+    AUTHENTICATION_REQUIRED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
     INVALID_PASSWORD(HttpStatus.BAD_REQUEST, "비밀번호는 8자 이상, UTF-8 기준 72바이트 이하이며 특수문자를 최소 1개 포함해야 합니다."),
     EMAIL_SEND_LIMIT(HttpStatus.TOO_MANY_REQUESTS, "인증 메일 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."),
     EMAIL_CODE_EXPIRED(HttpStatus.BAD_REQUEST, "인증번호가 없거나 만료되었습니다. 다시 발급해 주세요."),
