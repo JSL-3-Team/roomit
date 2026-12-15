@@ -9,6 +9,8 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -34,5 +36,12 @@ public class ReservationController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>(HttpStatus.CREATED, "예약이 생성되었습니다.",
                         ReservationResponse.from(saved)));
+    }
+
+    @GetMapping("/{id}")
+    public ApiResponse<ReservationResponse> findById(@PathVariable("id") Long id) {
+        // TODO: 로그인 기능이 붙으면 본인 예약인지 확인하기
+        return new ApiResponse<>(HttpStatus.OK, "조회에 성공했습니다.",
+                ReservationResponse.from(reservationService.findById(id)));
     }
 }
