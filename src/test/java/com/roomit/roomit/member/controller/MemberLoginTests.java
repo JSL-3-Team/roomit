@@ -6,12 +6,15 @@ import com.roomit.roomit.global.exception.GlobalErrorCode;
 import com.roomit.roomit.global.security.JwtConfig;
 import com.roomit.roomit.global.security.JwtTokenService;
 import com.roomit.roomit.member.domain.Member;
+import com.roomit.roomit.member.domain.MemberRole;
 import com.roomit.roomit.member.domain.MemberState;
 import com.roomit.roomit.member.exception.MemberErrorCode;
 import com.roomit.roomit.member.repository.MemberRepository;
 import com.roomit.roomit.member.service.EmailVerificationService;
 import com.roomit.roomit.member.service.MemberService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -38,6 +41,7 @@ import java.util.Optional;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.startsWith;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.Mockito.when;
@@ -99,6 +103,15 @@ class MemberLoginTests {
         assertNotNull(firstId);
         assertNotNull(secondId);
         assertNotEquals(firstId, secondId);
+    }
+
+    @ParameterizedTest
+    @EnumSource(MemberRole.class)
+    void includesTheMembersRoleInTheAccessToken(MemberRole role) throws Exception {
+        Member member = registerMember(PASSWORD);
+        ReflectionTestUtils.setField(member, "role", role);
+
+        assertEquals(role.name(), jwtDecoder.decode(accessToken()).getClaimAsString("role"));
     }
 
     @Test

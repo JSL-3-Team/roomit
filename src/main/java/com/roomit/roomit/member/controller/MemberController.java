@@ -47,7 +47,8 @@ public class MemberController {
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<MemberLoginResponse>> login(@Valid @RequestBody MemberLoginRequest request) {
         Member member = memberService.login(request.email(), request.password());
-        MemberLoginResponse data = MemberLoginResponse.from(member, jwtTokenService.issueAccessToken(member.getId()));
+        Jwt token = jwtTokenService.issueAccessToken(member.getId(), member.getRole().name());
+        MemberLoginResponse data = MemberLoginResponse.from(member, token);
         return ResponseEntity.ok()
                 .body(new ApiResponse<>(HttpStatus.OK, "로그인에 성공했습니다.", data));
     }

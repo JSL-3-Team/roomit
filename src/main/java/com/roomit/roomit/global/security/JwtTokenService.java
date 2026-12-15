@@ -21,12 +21,13 @@ public class JwtTokenService {
 
     private final JwtEncoder jwtEncoder;
 
-    public Jwt issueAccessToken(long memberId) {
+    public Jwt issueAccessToken(long memberId, String role) {
         Instant issuedAt = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(JwtConfig.ISSUER)
                 .subject(Long.toString(memberId))
                 .id(UUID.randomUUID().toString())
+                .claim("role", role)
                 .issuedAt(issuedAt)
                 .expiresAt(issuedAt.plus(ACCESS_TOKEN_LIFETIME))
                 .build();
