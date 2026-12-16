@@ -2,6 +2,7 @@ package com.roomit.roomit.branch.service;
 
 import com.roomit.roomit.branch.controller.dto.BranchCreateRequest;
 import com.roomit.roomit.branch.controller.dto.BranchInfo;
+import com.roomit.roomit.branch.client.KakaoLocalClient;
 import com.roomit.roomit.branch.domain.Branch;
 import com.roomit.roomit.branch.exception.BranchErrorCode;
 import com.roomit.roomit.branch.repository.BranchDataAccess;
@@ -14,9 +15,11 @@ import java.util.List;
 public class BranchService {
 
     private final BranchDataAccess branchDataAccess;
+    private final KakaoLocalClient kakaoLocalClient;
 
-    public BranchService(BranchDataAccess branchDataAccess){
+    public BranchService(BranchDataAccess branchDataAccess, KakaoLocalClient kakaoLocalClient){
         this.branchDataAccess = branchDataAccess;
+        this.kakaoLocalClient = kakaoLocalClient;
     }
 
     public List<BranchInfo> getBranches(){
@@ -27,13 +30,14 @@ public class BranchService {
     }
 
     public BranchInfo createBranch(BranchCreateRequest request) {
+        // 등록 요청에는 좌표 대신 주소를 받고, 카카오에서 조회한 좌표를 저장
+        KakaoLocalClient.Coordinates coordinates = kakaoLocalClient.findCoordinates(request.address());
         Branch branch = Branch.create(
                 request.name(),
                 request.address(),
                 request.phoneNumber(),
-                request.latitude(),
-                request.longitude(),
-                request.googlePlaceId(),
+                coordinates.latitude(),
+                coordinates.longitude(),
                 request.reservationUrl()
         );
         return BranchInfo.from(branchDataAccess.save(branch));

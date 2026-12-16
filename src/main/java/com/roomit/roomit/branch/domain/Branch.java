@@ -34,9 +34,6 @@ public class Branch {
     @Column(nullable = false, precision = 10, scale = 7)
     private BigDecimal longitude;
 
-    @Column(name = "google_place_id", unique = true, length = 300)
-    private String googlePlaceId;
-
     @Column(name = "reservation_url", length = 500)
     private String reservationUrl;
 
@@ -59,7 +56,6 @@ public class Branch {
             String phoneNumber,
             BigDecimal latitude,
             BigDecimal longitude,
-            String googlePlaceId,
             String reservationUrl
     ) {
         Branch branch = new Branch();
@@ -68,7 +64,6 @@ public class Branch {
         branch.phoneNumber = phoneNumber;
         branch.latitude = latitude;
         branch.longitude = longitude;
-        branch.googlePlaceId = googlePlaceId;
         branch.reservationUrl = reservationUrl;
         branch.status = StoreStatus.OPEN;
         branch.createdAt = OffsetDateTime.now();
