@@ -10,8 +10,11 @@ import com.roomit.roomit.member.domain.MemberRole;
 import com.roomit.roomit.member.domain.MemberState;
 import com.roomit.roomit.member.exception.MemberErrorCode;
 import com.roomit.roomit.member.repository.MemberRepository;
+import com.roomit.roomit.member.repository.RefreshTokenRepository;
 import com.roomit.roomit.member.service.EmailVerificationService;
 import com.roomit.roomit.member.service.MemberService;
+import com.roomit.roomit.member.service.MemberTokenService;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -20,6 +23,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -32,9 +36,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import javax.crypto.spec.SecretKeySpec;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -44,26 +50,34 @@ import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(MemberController.class)
-@Import({MemberService.class, PasswordConfig.class, SecurityConfig.class, JwtConfig.class, JwtTokenService.class})
+@WebMvcTest({MemberAuthController.class, MemberController.class})
+@Import({MemberService.class, MemberTokenService.class, PasswordConfig.class, SecurityConfig.class,
+        JwtConfig.class, JwtTokenService.class})
 class MemberLoginTests {
 
     private static final long MEMBER_ID = 42L;
     private static final String EMAIL = "member@example.com";
     private static final String PASSWORD = "correct-password!";
+    private static final String REFRESH_COOKIE = "__Secure-roomit-refresh";
 
     @MockitoBean
     private MemberRepository memberRepository;
 
     @MockitoBean
     private EmailVerificationService emailVerificationService;
+
+    @MockitoBean
+    private RefreshTokenRepository refreshTokenRepository;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -112,6 +126,61 @@ class MemberLoginTests {
         ReflectionTestUtils.setField(member, "role", role);
 
         assertEquals(role.name(), jwtDecoder.decode(accessToken()).getClaimAsString("role"));
+    }
+
+    @Test
+    void refreshReturnsNewTokensAndUsesTheCurrentMemberRole() throws Exception {
+        Member member = registerMember(PASSWORD);
+        MockHttpServletResponse original = loginResponse();
+        Cookie refreshCookie = original.getCookie(REFRESH_COOKIE);
+        String refreshToken = refreshCookie.getValue();
+        String sessionId = refreshToken.substring(0, refreshToken.indexOf('.'));
+        when(refreshTokenRepository.findMemberId(sessionId)).thenReturn(Optional.of(MEMBER_ID));
+        when(refreshTokenRepository.rotate(eq(sessionId), eq(refreshToken), anyString(), eq(Duration.ofDays(7))))
+                .thenReturn(true, false);
+        ReflectionTestUtils.setField(member, "role", MemberRole.ADMIN);
+
+        MockHttpServletResponse renewed = refresh(refreshCookie)
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andExpect(jsonPath("$.data.expiresIn").value(1800))
+                .andExpect(jsonPath("$.data.refreshToken").doesNotHaveJsonPath())
+                .andExpect(cookie().httpOnly(REFRESH_COOKIE, true))
+                .andExpect(cookie().maxAge(REFRESH_COOKIE, 604800))
+                .andReturn().getResponse();
+        assertNotEquals(refreshToken, renewed.getCookie(REFRESH_COOKIE).getValue());
+        var newAccessToken = jwtDecoder.decode(responseData(renewed).get("accessToken").stringValue());
+        assertEquals(MemberRole.ADMIN.name(), newAccessToken.getClaimAsString("role"));
+        assertNotEquals(jwtDecoder.decode(responseData(original).get("accessToken").stringValue()).getId(), newAccessToken.getId());
+
+        refresh(refreshCookie).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void rejectsRefreshForASuspendedMember() throws Exception {
+        Member member = registerMember(PASSWORD);
+        Cookie refreshCookie = loginResponse().getCookie(REFRESH_COOKIE);
+        String refreshToken = refreshCookie.getValue();
+        String sessionId = refreshToken.substring(0, refreshToken.indexOf('.'));
+        when(refreshTokenRepository.findMemberId(sessionId)).thenReturn(Optional.of(MEMBER_ID));
+        ReflectionTestUtils.setField(member, "state", MemberState.SUSPENDED);
+
+        refresh(refreshCookie).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void requiresTheCsrfHeaderEvenWhenARefreshCookieIsPresent() throws Exception {
+        registerMember(PASSWORD);
+        Cookie refreshCookie = loginResponse().getCookie(REFRESH_COOKIE);
+
+        mockMvc.perform(post("/api/member/refresh").cookie(refreshCookie))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void requiresARefreshCookieEvenWithTheCsrfHeader() throws Exception {
+        mockMvc.perform(post("/api/member/refresh").header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -196,7 +265,11 @@ class MemberLoginTests {
     }
 
     private String accessToken() throws Exception {
-        String response = login(PASSWORD)
+        return responseData(loginResponse()).get("accessToken").stringValue();
+    }
+
+    private MockHttpServletResponse loginResponse() throws Exception {
+        return login(PASSWORD)
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.email").value(EMAIL))
@@ -204,8 +277,23 @@ class MemberLoginTests {
                 .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.data.expiresIn").value(1800))
                 .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
-                .andReturn().getResponse().getContentAsString();
-        return jsonMapper.readTree(response).at("/data/accessToken").stringValue();
+                .andExpect(jsonPath("$.data.refreshToken").doesNotHaveJsonPath())
+                .andExpect(cookie().httpOnly(REFRESH_COOKIE, true))
+                .andExpect(cookie().secure(REFRESH_COOKIE, true))
+                .andExpect(cookie().path(REFRESH_COOKIE, "/api/member/refresh"))
+                .andExpect(cookie().maxAge(REFRESH_COOKIE, 604800))
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("SameSite=Strict")))
+                .andReturn().getResponse();
+    }
+
+    private JsonNode responseData(MockHttpServletResponse response) throws Exception {
+        return jsonMapper.readTree(response.getContentAsString()).get("data");
+    }
+
+    private ResultActions refresh(Cookie refreshCookie) throws Exception {
+        return mockMvc.perform(post("/api/member/refresh")
+                .header("X-Requested-With", "XMLHttpRequest")
+                .cookie(refreshCookie));
     }
 
     private String encode(JwtEncoder encoder, Instant expiration) {
