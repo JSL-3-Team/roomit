@@ -60,7 +60,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(MemberController.class)
+@WebMvcTest({MemberAuthController.class, MemberController.class})
 @Import({MemberService.class, MemberTokenService.class, PasswordConfig.class, SecurityConfig.class,
         JwtConfig.class, JwtTokenService.class})
 class MemberLoginTests {
