@@ -2,5 +2,6 @@ package com.roomit.roomit.member.domain;
 
 public enum MemberRole {
     USER,
-    ADMIN
+    ADMIN,
+    BRANCH_ADMIN
 }
