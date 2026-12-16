@@ -13,7 +13,7 @@ CREATE TABLE member (
                         deleted_at TIMESTAMPTZ,
                         CONSTRAINT pk_member PRIMARY KEY (member_id),
                         CONSTRAINT uk_member_email UNIQUE (email),
-                        CONSTRAINT ck_member_role CHECK (role IN ('USER','ADMIN')),
+                        CONSTRAINT ck_member_role CHECK (role IN ('USER','ADMIN','BRANCH_ADMIN')),
                         CONSTRAINT ck_member_state CHECK (state IN ('ACTIVE','SUSPENDED','WITHDRAWN')),
                         CONSTRAINT ck_member_withdrawal CHECK ((state = 'WITHDRAWN' AND deleted_at IS NOT NULL) OR (state <> 'WITHDRAWN' AND deleted_at IS NULL))
 );
