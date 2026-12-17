@@ -6,25 +6,32 @@ import com.roomit.roomit.payment.controller.dto.PaymentFailRequest;
 import com.roomit.roomit.payment.controller.dto.PaymentPrepareRequest;
 import com.roomit.roomit.payment.controller.dto.PaymentPrepareResponse;
 import com.roomit.roomit.payment.service.PaymentService;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/payments")
+@RequestMapping("/api/user/payments")
 @RequiredArgsConstructor
+@SecurityRequirement(name = "bearerAuth")
 public class PaymentController {
     private final PaymentService paymentService;
 
 
     @PostMapping("/prepare")
-    public ResponseEntity<ApiResponse<PaymentPrepareResponse>> prepare(@Valid @RequestBody PaymentPrepareRequest request) {
-        PaymentPrepareResponse data = paymentService.prepare(request);
+    public ResponseEntity<ApiResponse<PaymentPrepareResponse>> prepare(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody PaymentPrepareRequest request) {
+        Long memberId = Long.parseLong(jwt.getSubject   ());
+        PaymentPrepareResponse data = paymentService.prepare(memberId, request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>(HttpStatus.CREATED, "결제 준비에 성공했습니다.", data));
     }

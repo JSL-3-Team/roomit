@@ -156,4 +156,5 @@ public class ReservationService {
     private boolean isOnTheHour(OffsetDateTime time) {
         return time.getMinute() == 0 && time.getSecond() == 0 && time.getNano() == 0;
     }
+
 }
