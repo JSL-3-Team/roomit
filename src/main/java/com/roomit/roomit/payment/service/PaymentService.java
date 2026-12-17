@@ -128,8 +128,8 @@ public class PaymentService {
         PaymentHistory approvedHistory =
                 new PaymentHistory(payment.getId(), PaymentStatus.IN_PROGRESS, PaymentStatus.DONE, "PAYMENT_APPROVAL_APPROVED", null);
         paymentHistoryRepository.save(approvedHistory);
-        // ⑥ 예약 확정 - TODO: 예약 쪽 확정 메서드가 완성되면 아래 줄의 주석(//)을 지울 것
-        // reservationService.confirm(payment.getReservationId());
+
+        reservationService.confirm(payment.getReservationId());
 
     }
     @Transactional
