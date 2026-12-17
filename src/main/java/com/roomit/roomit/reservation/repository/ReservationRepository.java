@@ -61,4 +61,19 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
     int expireOverdue(@Param("pending") ReservationStatus pending,
                       @Param("expired") ReservationStatus expired,
                       @Param("now") OffsetDateTime now);
+
+    // 결제 대기 중이고 아직 만료 전인 예약만 확정으로 변경 (결제 완료 후 호출)
+    // 반환값: 바뀐 줄 수 (1 = 확정 성공, 0 = 조건에 안 맞음)
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update Reservation r
+            set r.status = :confirmed
+            where r.id = :id
+              and r.status = :pending
+              and r.expiresAt > :now
+            """)
+    int confirmIfPending(@Param("id") Long id,
+                         @Param("pending") ReservationStatus pending,
+                         @Param("confirmed") ReservationStatus confirmed,
+                         @Param("now") OffsetDateTime now);
 }
