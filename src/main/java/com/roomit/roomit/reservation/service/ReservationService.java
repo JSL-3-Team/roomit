@@ -16,15 +16,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
-import java.util.List;
 
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ReservationService {
 
-    private static final List<ReservationStatus> BLOCKING_STATUSES =
-            List.of(ReservationStatus.PENDING_PAYMENT, ReservationStatus.CONFIRMED);
     private static final int MAX_PAGE_SIZE = 50;
 
     private final ReservationRepository reservationRepository;
@@ -35,12 +32,14 @@ public class ReservationService {
                               OffsetDateTime startAt, OffsetDateTime endAt,
                               int headcount, String memo) {
 
+        OffsetDateTime now = OffsetDateTime.now();
+
         if (!startAt.isBefore(endAt)) {
             throw new BusinessException(ReservationErrorCode.INVALID_TIME_RANGE);
         }
         validateHourUnit(startAt, endAt);
 
-        if (startAt.isBefore(OffsetDateTime.now())) {
+        if (startAt.isBefore(now)) {
             throw new BusinessException(ReservationErrorCode.PAST_RESERVATION_TIME);
         }
 
@@ -48,7 +47,9 @@ public class ReservationService {
         // TODO: 방 상태 검사 -> SPACE_NOT_AVAILABLE
         // TODO: 정원 검사 -> HEADCOUNT_EXCEEDED
 
-        if (reservationRepository.existsOverlapping(spaceId, startAt, endAt, BLOCKING_STATUSES)) {
+        // 확정 예약, 아직 만료 전인 결제 대기 예약과 겹치면 거절
+        if (reservationRepository.existsOverlapping(spaceId, startAt, endAt,
+                ReservationStatus.CONFIRMED, ReservationStatus.PENDING_PAYMENT, now)) {
             throw new BusinessException(ReservationErrorCode.RESERVATION_TIME_CONFLICT);
         }
 
@@ -59,6 +60,13 @@ public class ReservationService {
 
         return reservationRepository.save(Reservation.createPending(
                 memberId, spaceId, startAt, endAt, headcount, memo, pricePerHour, totalPrice));
+    }
+
+    // 만료 시각이 지난 결제 대기 예약을 EXPIRED로 변경 (스케줄러가 1분마다 호출)
+    @Transactional
+    public int expireOverdueReservations() {
+        return reservationRepository.expireOverdue(
+                ReservationStatus.PENDING_PAYMENT, ReservationStatus.EXPIRED, OffsetDateTime.now());
     }
 
     // 예약 번호로 조회 (본인 확인 없음: 관리자 상세, 결제 연동 등 내부용)
