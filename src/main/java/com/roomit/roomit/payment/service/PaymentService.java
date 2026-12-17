@@ -14,6 +14,8 @@ import com.roomit.roomit.payment.domain.PaymentStatus;
 import com.roomit.roomit.payment.exception.PaymentErrorCode;
 import com.roomit.roomit.payment.repository.PaymentHistoryRepository;
 import com.roomit.roomit.payment.repository.PaymentRepository;
+import com.roomit.roomit.reservation.domain.Reservation;
+import com.roomit.roomit.reservation.service.ReservationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,10 +34,13 @@ public class PaymentService {
     private final TossPaymentsClient tossPaymentsClient;
     private final JsonMapper jsonMapper;
 
+    private final ReservationService reservationService;
+
+
     @Transactional
     public PaymentPrepareResponse prepare(PaymentPrepareRequest request) {
-        Long amount = paymentRepository.findReservationTotalPrice(request.reservationId())
-                .orElseThrow(() -> new BusinessException(PaymentErrorCode.RESERVATION_NOT_FOUND));
+        Reservation reservation = reservationService.findById(request.reservationId());
+        Long amount = reservation.getTotalPrice();
 
         String orderId = UUID.randomUUID().toString();
 
