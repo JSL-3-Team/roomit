@@ -49,8 +49,8 @@ public class PaymentService {
 
 
     @Transactional
-    public PaymentPrepareResponse prepare(PaymentPrepareRequest request) {
-        Reservation reservation = reservationService.findById(request.reservationId());
+    public PaymentPrepareResponse prepare(Long memberId, PaymentPrepareRequest request) {
+        Reservation reservation = reservationService.findMyReservation(request.reservationId(), memberId);
         Long amount = reservation.getTotalPrice();
 
         if(reservation.getStatus() != ReservationStatus.PENDING_PAYMENT || !reservation.getExpiresAt()
@@ -75,7 +75,7 @@ public class PaymentService {
         String orderId = UUID.randomUUID().toString();
 
         OffsetDateTime expiredAt = reservation.getExpiresAt();
-        Payment payment = new Payment(orderId, request.reservationId(), request.memberId(), amount, expiredAt);
+        Payment payment = new Payment(orderId, request.reservationId(), memberId, amount, expiredAt);
 
         paymentRepository.save(payment);
 
