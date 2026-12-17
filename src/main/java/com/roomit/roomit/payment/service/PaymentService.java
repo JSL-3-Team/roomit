@@ -139,7 +139,7 @@ public class PaymentService {
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
         // ② 바뀌기 전 상태 기억해 두기
 
-        PaymentStatus beforeStatus = payment.getStatus();
+        PaymentStatus beforeStatus = payment.getStatus();  
 
         // ③ 실패 처리
         payment.fail(request.code(), request.message());
