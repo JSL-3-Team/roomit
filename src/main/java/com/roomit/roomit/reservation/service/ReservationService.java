@@ -5,7 +5,12 @@ import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.exception.ReservationErrorCode;
 import com.roomit.roomit.reservation.repository.ReservationRepository;
+import com.roomit.roomit.reservation.repository.ReservationSpecs;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,9 +25,10 @@ public class ReservationService {
 
     private static final List<ReservationStatus> BLOCKING_STATUSES =
             List.of(ReservationStatus.PENDING_PAYMENT, ReservationStatus.CONFIRMED);
+    private static final int MAX_PAGE_SIZE = 50;
 
     private final ReservationRepository reservationRepository;
-    // TODO: Space 코드가 올라오면 SpaceRepository 주입
+    // TODO: Space 코드 연결 시 SpaceDataAccess 주입
 
     @Transactional
     public Reservation create(Long memberId, Long spaceId,
@@ -34,9 +40,13 @@ public class ReservationService {
         }
         validateHourUnit(startAt, endAt);
 
+        if (startAt.isBefore(OffsetDateTime.now())) {
+            throw new BusinessException(ReservationErrorCode.PAST_RESERVATION_TIME);
+        }
+
         // TODO: Space 락 조회 (findByIdForUpdate)
-        // TODO: space.isAvailable() 검사 -> SPACE_NOT_AVAILABLE
-        // TODO: space.canAccommodate(headcount) 검사 -> HEADCOUNT_EXCEEDED
+        // TODO: 방 상태 검사 -> SPACE_NOT_AVAILABLE
+        // TODO: 정원 검사 -> HEADCOUNT_EXCEEDED
 
         if (reservationRepository.existsOverlapping(spaceId, startAt, endAt, BLOCKING_STATUSES)) {
             throw new BusinessException(ReservationErrorCode.RESERVATION_TIME_CONFLICT);
@@ -51,9 +61,44 @@ public class ReservationService {
                 memberId, spaceId, startAt, endAt, headcount, memo, pricePerHour, totalPrice));
     }
 
+    // 예약 번호로 조회 (본인 확인 없음: 관리자 상세, 결제 연동 등 내부용)
     public Reservation findById(Long id) {
         return reservationRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(ReservationErrorCode.RESERVATION_NOT_FOUND));
+    }
+
+    // 내 예약 상세: 남의 예약이면 없는 것처럼 404
+    public Reservation findMyReservation(Long id, Long memberId) {
+        Reservation reservation = findById(id);
+        if (!reservation.getMemberId().equals(memberId)) {
+            throw new BusinessException(ReservationErrorCode.RESERVATION_NOT_FOUND);
+        }
+        return reservation;
+    }
+
+    // 내 예약 목록: 로그인한 회원의 예약만
+    public Page<Reservation> findMyReservations(Long memberId, ReservationSortType sortType,
+                                                int page, int size) {
+        return reservationRepository.findAll(
+                ReservationSpecs.memberIdEq(memberId), pageable(sortType, page, size));
+    }
+
+    // 관리자 목록: 전체 예약, 회원 번호로 검색 (안 넣으면 전체)
+    public Page<Reservation> searchReservations(Long memberId, ReservationSortType sortType,
+                                                int page, int size) {
+        return reservationRepository.findAll(
+                ReservationSpecs.memberIdEq(memberId), pageable(sortType, page, size));
+    }
+
+    private Pageable pageable(ReservationSortType sortType, int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+
+        Sort sort = (sortType == ReservationSortType.OLDEST)
+                ? Sort.by(Sort.Order.asc("startAt"), Sort.Order.asc("id"))
+                : Sort.by(Sort.Order.desc("startAt"), Sort.Order.desc("id"));
+
+        return PageRequest.of(safePage, safeSize, sort);
     }
 
     private void validateHourUnit(OffsetDateTime startAt, OffsetDateTime endAt) {

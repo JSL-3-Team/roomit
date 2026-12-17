@@ -7,6 +7,7 @@ import java.time.OffsetDateTime;
 
 public record ReservationResponse(
         Long id,
+        Long memberId,
         Long spaceId,
         OffsetDateTime startAt,
         OffsetDateTime endAt,
@@ -20,7 +21,7 @@ public record ReservationResponse(
 
     public static ReservationResponse from(Reservation r) {
         return new ReservationResponse(
-                r.getId(), r.getSpaceId(), r.getStartAt(), r.getEndAt(),
+                r.getId(), r.getMemberId(), r.getSpaceId(), r.getStartAt(), r.getEndAt(),
                 r.getHeadcount(), r.getMemo(), r.getStatus(), r.getExpiresAt(),
                 r.getPricePerHour(), r.getTotalPrice());
     }
