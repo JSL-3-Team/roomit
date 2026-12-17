@@ -75,6 +75,27 @@ public class ReservationService {
                 ReservationStatus.PENDING_PAYMENT, ReservationStatus.EXPIRED, OffsetDateTime.now());
     }
 
+    // 예약 확정: 결제 완료(DONE) 후 결제 쪽에서 호출
+    // 예외를 던지지 않고 결과를 돌려줌 -> 결제 쪽은 isSuccess()가 false면 환불
+    @Transactional
+    public ReservationConfirmResult confirm(Long reservationId) {
+        int updated = reservationRepository.confirmIfPending(reservationId,
+                ReservationStatus.PENDING_PAYMENT, ReservationStatus.CONFIRMED, OffsetDateTime.now());
+        if (updated == 1) {
+            return ReservationConfirmResult.CONFIRMED;
+        }
+
+        // 바뀐 게 없으면 현재 상태를 보고 이유 판단
+        return reservationRepository.findById(reservationId)
+                .map(reservation -> switch (reservation.getStatus()) {
+                    case CONFIRMED -> ReservationConfirmResult.ALREADY_CONFIRMED;
+                    // 결제 대기인데 안 바뀜 = 시간이 지났는데 스케줄러가 아직 안 돈 경우
+                    case EXPIRED, PENDING_PAYMENT -> ReservationConfirmResult.EXPIRED;
+                    default -> ReservationConfirmResult.INVALID_STATUS;
+                })
+                .orElse(ReservationConfirmResult.NOT_FOUND);
+    }
+
     // 공간의 예약된 시간 목록: 오늘 00:00(한국 시간)부터 4주 동안, 시간을 막고 있는 예약만
     // (다른 도메인에서 예약 가능 시간을 계산할 때 사용)
     public List<ReservedTimeSlot> findReservedTimeSlots(Long spaceId) {
