@@ -30,7 +30,7 @@ public class PaymentController {
     public ResponseEntity<ApiResponse<PaymentPrepareResponse>> prepare(
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody PaymentPrepareRequest request) {
-        Long memberId = Long.parseLong(jwt.getSubject());
+        Long memberId = Long.parseLong(jwt.getSubject   ());
         PaymentPrepareResponse data = paymentService.prepare(memberId, request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>(HttpStatus.CREATED, "결제 준비에 성공했습니다.", data));
