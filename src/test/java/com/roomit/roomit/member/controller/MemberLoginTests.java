@@ -3,6 +3,7 @@ package com.roomit.roomit.member.controller;
 import com.roomit.roomit.global.config.PasswordConfig;
 import com.roomit.roomit.global.config.SecurityConfig;
 import com.roomit.roomit.global.exception.GlobalErrorCode;
+import com.roomit.roomit.global.security.AccessTokenDenylist;
 import com.roomit.roomit.global.security.JwtConfig;
 import com.roomit.roomit.global.security.JwtTokenService;
 import com.roomit.roomit.member.domain.Member;
@@ -51,8 +52,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
@@ -78,6 +82,9 @@ class MemberLoginTests {
 
     @MockitoBean
     private RefreshTokenRepository refreshTokenRepository;
+
+    @MockitoBean
+    private AccessTokenDenylist accessTokenDenylist;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -181,6 +188,54 @@ class MemberLoginTests {
     void requiresARefreshCookieEvenWithTheCsrfHeader() throws Exception {
         mockMvc.perform(post("/api/member/refresh").header("X-Requested-With", "XMLHttpRequest"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void logoutClearsTheCookieAndStopsThePresentedAccessToken() throws Exception {
+        registerMember(PASSWORD);
+        MockHttpServletResponse login = loginResponse();
+        Cookie refreshCookie = login.getCookie(REFRESH_COOKIE);
+        String refreshToken = refreshCookie.getValue();
+        String sessionId = refreshToken.substring(0, refreshToken.indexOf('.'));
+        String accessToken = responseData(login).get("accessToken").stringValue();
+        String tokenId = jwtDecoder.decode(accessToken).getId();
+
+        mockMvc.perform(delete("/api/member/refresh").cookie(refreshCookie))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/member/refresh")
+                        .header("X-Requested-With", "XMLHttpRequest")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                        .cookie(refreshCookie))
+                .andExpect(status().isNoContent())
+                .andExpect(cookie().value(REFRESH_COOKIE, ""))
+                .andExpect(cookie().path(REFRESH_COOKIE, "/api/member/refresh"))
+                .andExpect(cookie().maxAge(REFRESH_COOKIE, 0))
+                .andExpect(cookie().httpOnly(REFRESH_COOKIE, true))
+                .andExpect(cookie().secure(REFRESH_COOKIE, true))
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("SameSite=Strict")));
+        verify(accessTokenDenylist).revoke(argThat(token -> tokenId.equals(token.getId())));
+        verify(refreshTokenRepository).revoke(sessionId, refreshToken);
+
+        when(accessTokenDenylist.isRevoked(tokenId)).thenReturn(true);
+        mockMvc.perform(get("/api/member/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void logoutRevokesTheRefreshSessionWhenTheAccessTokenHasExpired() throws Exception {
+        registerMember(PASSWORD);
+        Cookie refreshCookie = loginResponse().getCookie(REFRESH_COOKIE);
+        String token = refreshCookie.getValue();
+        String sessionId = token.substring(0, token.indexOf('.'));
+        String expired = encode(jwtEncoder, Instant.now().minusSeconds(5));
+
+        mockMvc.perform(delete("/api/member/refresh")
+                        .header("X-Requested-With", "XMLHttpRequest")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + expired)
+                        .cookie(refreshCookie))
+                .andExpect(status().isNoContent())
+                .andExpect(cookie().maxAge(REFRESH_COOKIE, 0));
+        verify(refreshTokenRepository).revoke(sessionId, token);
     }
 
     @Test
