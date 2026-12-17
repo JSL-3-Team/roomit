@@ -24,7 +24,6 @@ CREATE TABLE branch (
                         phone_number VARCHAR(20),
                         latitude DECIMAL(10,7) NOT NULL,
                         longitude DECIMAL(10,7) NOT NULL,
-                        reservation_url VARCHAR(500),
                         status VARCHAR(20) NOT NULL DEFAULT 'OPEN',
                         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                         updated_at TIMESTAMPTZ,

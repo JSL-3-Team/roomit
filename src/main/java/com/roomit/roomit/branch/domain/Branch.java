@@ -34,9 +34,6 @@ public class Branch {
     @Column(nullable = false, precision = 10, scale = 7)
     private BigDecimal longitude;
 
-    @Column(name = "reservation_url", length = 500)
-    private String reservationUrl;
-
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private StoreStatus status;
@@ -55,8 +52,7 @@ public class Branch {
             String address,
             String phoneNumber,
             BigDecimal latitude,
-            BigDecimal longitude,
-            String reservationUrl
+            BigDecimal longitude
     ) {
         Branch branch = new Branch();
         branch.name = name;
@@ -64,7 +60,6 @@ public class Branch {
         branch.phoneNumber = phoneNumber;
         branch.latitude = latitude;
         branch.longitude = longitude;
-        branch.reservationUrl = reservationUrl;
         branch.status = StoreStatus.OPEN;
         branch.createdAt = OffsetDateTime.now();
         return branch;
