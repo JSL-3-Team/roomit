@@ -20,6 +20,7 @@ public class RefreshTokenRepository {
 
     private static final RedisScript<Long> ISSUE = RedisScript.of(new ClassPathResource("redis/member-refresh-issue.lua"), Long.class);
     private static final RedisScript<Long> ROTATE = RedisScript.of(new ClassPathResource("redis/member-refresh-rotate.lua"), Long.class);
+    private static final RedisScript<Long> REVOKE = RedisScript.of(new ClassPathResource("redis/member-refresh-revoke.lua"), Long.class);
 
     private final StringRedisTemplate redis;
 
@@ -55,6 +56,13 @@ public class RefreshTokenRepository {
             throw new IllegalStateException("Redis rotation returned no result");
         }
         return result == 1L;
+    }
+
+    /**
+     * 요청 토큰이 현재 토큰이거나 사용 기록이 남아 있으면 해당 세션을 삭제한다.
+     */
+    public void revoke(String sessionId, String token) {
+        redis.execute(REVOKE, List.of(key(sessionId)), hash(token));
     }
 
     /**

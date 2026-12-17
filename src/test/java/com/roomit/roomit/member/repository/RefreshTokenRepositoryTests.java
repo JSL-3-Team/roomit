@@ -106,6 +106,19 @@ class RefreshTokenRepositoryTests {
         assertEquals(Optional.empty(), repository.findMemberId(sessionId));
     }
 
+    @Test
+    void logoutRevokesWithAKnownTokenEvenAfterAnotherRequestRotatesIt() {
+        repository.issue(sessionId, 42L, "original", REFRESH_LIFETIME);
+        assertTrue(repository.rotate(sessionId, "original", "replacement", REFRESH_LIFETIME));
+        repository.revoke(sessionId, "unknown");
+        assertEquals(Optional.of(42L), repository.findMemberId(sessionId));
+
+        repository.revoke(sessionId, "original");
+        repository.revoke(sessionId, "original");
+        assertEquals(Optional.empty(), repository.findMemberId(sessionId));
+        assertFalse(repository.rotate(sessionId, "replacement", "unused", REFRESH_LIFETIME));
+    }
+
     private void assertExpiresWithinOneHour(String field) {
         long ttl = redis.execute(FIELD_TTL, List.of(key), field);
         long oneHour = Duration.ofHours(1).toMillis();

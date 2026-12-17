@@ -1,6 +1,7 @@
 package com.roomit.roomit.member.service;
 
 import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.global.security.AccessTokenDenylist;
 import com.roomit.roomit.global.security.JwtTokenService;
 import com.roomit.roomit.member.domain.Member;
 import com.roomit.roomit.member.exception.MemberErrorCode;
@@ -8,7 +9,9 @@ import com.roomit.roomit.member.repository.RefreshTokenRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
+import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
@@ -27,6 +30,8 @@ public class MemberTokenService {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final JwtTokenService jwtTokenService;
+    private final JwtDecoder jwtDecoder;
+    private final AccessTokenDenylist accessTokenDenylist;
     private final RefreshTokenRepository refreshTokenRepository;
     private final MemberService memberService;
 
@@ -44,10 +49,10 @@ public class MemberTokenService {
     }
 
     public Tokens refresh(String refreshToken) {
-        if (refreshToken == null || !REFRESH_TOKEN_FORMAT.matcher(refreshToken).matches()) {
+        String sessionId = sessionId(refreshToken);
+        if (sessionId == null) {
             throw new BusinessException(MemberErrorCode.INVALID_REFRESH_TOKEN);
         }
-        String sessionId = refreshToken.substring(0, refreshToken.indexOf('.'));
         try {
             long memberId = refreshTokenRepository.findMemberId(sessionId)
                     .orElseThrow(() -> new BusinessException(MemberErrorCode.INVALID_REFRESH_TOKEN));
@@ -62,6 +67,36 @@ public class MemberTokenService {
             log.warn("토큰 갱신에 필요한 데이터를 처리할 수 없습니다.", exception);
             throw new BusinessException(MemberErrorCode.REFRESH_TOKEN_UNAVAILABLE);
         }
+    }
+
+    public void logout(String refreshToken, String accessToken) {
+        String sessionId = sessionId(refreshToken);
+        try {
+            if (accessToken != null) {
+                revokeAccessToken(accessToken);
+            }
+            if (sessionId != null) {
+                refreshTokenRepository.revoke(sessionId, refreshToken);
+            }
+        } catch (DataAccessException exception) {
+            log.warn("로그아웃에 필요한 토큰을 폐기할 수 없습니다.", exception);
+            throw new BusinessException(MemberErrorCode.REFRESH_TOKEN_UNAVAILABLE);
+        }
+    }
+
+    private void revokeAccessToken(String accessToken) {
+        try {
+            accessTokenDenylist.revoke(jwtDecoder.decode(accessToken));
+        } catch (BadJwtException ignored) {
+            // 만료되었거나 이미 폐기된 액세스 토큰이 들어와도 리프레시 세션은 종료할 수 있다.
+        }
+    }
+
+    private static String sessionId(String refreshToken) {
+        if (refreshToken == null || !REFRESH_TOKEN_FORMAT.matcher(refreshToken).matches()) {
+            return null;
+        }
+        return refreshToken.substring(0, refreshToken.indexOf('.'));
     }
 
     private static String newRefreshToken(String sessionId) {
