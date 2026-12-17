@@ -37,8 +37,7 @@ public class BranchService {
                 request.address(),
                 request.phoneNumber(),
                 coordinates.latitude(),
-                coordinates.longitude(),
-                request.reservationUrl()
+                coordinates.longitude()
         );
         return BranchInfo.from(branchDataAccess.save(branch));
     }

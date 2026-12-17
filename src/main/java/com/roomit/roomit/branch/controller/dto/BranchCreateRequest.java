@@ -13,8 +13,5 @@ public record BranchCreateRequest(
         String address,
 
         @Size(max = 20)
-        String phoneNumber,
-
-        @Size(max = 500)
-        String reservationUrl
+        String phoneNumber
 ) {}
