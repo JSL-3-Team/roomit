@@ -1,14 +1,15 @@
 package com.roomit.roomit.payment.repository;
 
 import com.roomit.roomit.payment.domain.Payment;
+import com.roomit.roomit.payment.domain.PaymentStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
-    
-    Optional<Payment> findByOrderId(String orderId);
-
+        Optional<Payment> findByOrderId(String orderId);
+        Optional<Payment>findByReservationIdAndStatusIn(Long reservationId, List<PaymentStatus> statuses);
 }

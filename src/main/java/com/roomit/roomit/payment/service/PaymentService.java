@@ -15,6 +15,7 @@ import com.roomit.roomit.payment.exception.PaymentErrorCode;
 import com.roomit.roomit.payment.repository.PaymentHistoryRepository;
 import com.roomit.roomit.payment.repository.PaymentRepository;
 import com.roomit.roomit.reservation.domain.Reservation;
+import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.service.ReservationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -22,12 +23,22 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class PaymentService {
+
+    private static final List<PaymentStatus> ACTIVE_STATUSES= List.of(
+            PaymentStatus.READY,
+            PaymentStatus.IN_PROGRESS,
+            PaymentStatus.DONE,
+            PaymentStatus.CANCEL_IN_PROGRESS
+    );
+
 
     private final PaymentRepository paymentRepository;
     private final PaymentHistoryRepository paymentHistoryRepository;
@@ -42,9 +53,28 @@ public class PaymentService {
         Reservation reservation = reservationService.findById(request.reservationId());
         Long amount = reservation.getTotalPrice();
 
+        if(reservation.getStatus() != ReservationStatus.PENDING_PAYMENT || !reservation.getExpiresAt()
+                .isAfter(OffsetDateTime.now())) {
+            throw new BusinessException(PaymentErrorCode.RESERVATION_NOT_PAYABLE);
+        }
+
+        Optional<Payment> activePayment =  paymentRepository.findByReservationIdAndStatusIn(request.reservationId(), ACTIVE_STATUSES);
+
+        if(activePayment.isPresent()) {
+            Payment existingPayment = activePayment.get();
+
+            if (existingPayment.getStatus() != PaymentStatus.READY) {
+                throw new BusinessException(PaymentErrorCode.PAYMENT_ALREADY_EXISTS);
+
+            }
+            if (existingPayment.getExpiredAt().isAfter(OffsetDateTime.now())) {
+                return PaymentPrepareResponse.from(existingPayment);
+            }
+        }
+
         String orderId = UUID.randomUUID().toString();
 
-        OffsetDateTime expiredAt = OffsetDateTime.now().plusMinutes(10);
+        OffsetDateTime expiredAt = reservation.getExpiresAt();
         Payment payment = new Payment(orderId, request.reservationId(), request.memberId(), amount, expiredAt);
 
         paymentRepository.save(payment);
