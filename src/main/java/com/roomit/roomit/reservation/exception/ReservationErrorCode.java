@@ -14,7 +14,14 @@ public enum ReservationErrorCode implements ErrorCode {
     PAST_RESERVATION_TIME(HttpStatus.BAD_REQUEST, "지난 시간은 예약할 수 없습니다."),
     SPACE_NOT_FOUND(HttpStatus.NOT_FOUND, "스터디룸을 찾을 수 없습니다."),
     RESERVATION_NOT_FOUND(HttpStatus.NOT_FOUND, "예약을 찾을 수 없습니다."),
-    RESERVATION_TIME_CONFLICT(HttpStatus.CONFLICT, "이미 예약된 시간입니다.");
+    RESERVATION_TIME_CONFLICT(HttpStatus.CONFLICT, "이미 예약된 시간입니다."),
+
+    // 취소 관련
+    RESERVATION_ALREADY_CANCELED(HttpStatus.CONFLICT, "이미 취소된 예약입니다."),
+    RESERVATION_EXPIRED(HttpStatus.CONFLICT, "결제 시간이 만료된 예약입니다."),
+    RESERVATION_REFUND_REQUIRED(HttpStatus.CONFLICT, "결제가 완료된 예약은 결제 취소로 진행해 주세요."),
+    CANCEL_PERIOD_PASSED(HttpStatus.CONFLICT, "이용 시작 시간이 지나 취소할 수 없습니다."),
+    INVALID_RESERVATION_STATUS(HttpStatus.CONFLICT, "현재 예약 상태에서는 처리할 수 없습니다.");
 
     private final HttpStatus status;
     private final String message;

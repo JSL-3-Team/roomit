@@ -96,6 +96,37 @@ public class ReservationService {
                 .orElse(ReservationConfirmResult.NOT_FOUND);
     }
 
+    // 내 예약 취소 (사용자): 본인의 결제 대기 예약만, 이용 시작 전까지
+    @Transactional
+    public void cancelMyReservation(Long reservationId, Long memberId) {
+        findMyReservation(reservationId, memberId);   // 없거나 남의 예약이면 404
+        cancelPendingOrThrow(reservationId);
+    }
+
+    // 관리자 취소: 아무 회원의 결제 대기 예약, 이용 시작 전까지
+    @Transactional
+    public void cancelByAdmin(Long reservationId) {
+        findById(reservationId);                       // 없으면 404
+        cancelPendingOrThrow(reservationId);
+    }
+
+    // 확정 예약 취소: 결제 쪽에서 환불을 끝낸 뒤 호출
+    // 예외를 던지지 않고 결과를 돌려줌 (환불 전 기한 확인은 결제 쪽에서)
+    @Transactional
+    public ReservationCancelResult cancel(Long reservationId) {
+        int updated = reservationRepository.cancelConfirmed(reservationId,
+                ReservationStatus.CONFIRMED, ReservationStatus.CANCELED, OffsetDateTime.now());
+        if (updated == 1) {
+            return ReservationCancelResult.CANCELED;
+        }
+
+        return reservationRepository.findById(reservationId)
+                .map(reservation -> reservation.getStatus() == ReservationStatus.CANCELED
+                        ? ReservationCancelResult.ALREADY_CANCELED
+                        : ReservationCancelResult.INVALID_STATUS)
+                .orElse(ReservationCancelResult.NOT_FOUND);
+    }
+
     // 공간의 예약된 시간 목록: 오늘 00:00(한국 시간)부터 4주 동안, 시간을 막고 있는 예약만
     // (다른 도메인에서 예약 가능 시간을 계산할 때 사용)
     public List<ReservedTimeSlot> findReservedTimeSlots(Long spaceId) {
@@ -134,6 +165,31 @@ public class ReservationService {
                                                 int page, int size) {
         return reservationRepository.findAll(
                 ReservationSpecs.memberIdEq(memberId), pageable(sortType, page, size));
+    }
+
+    // 결제 대기 예약 취소 공통 처리 (사용자, 관리자)
+    // 취소가 안 되면 이유를 찾아서 예외
+    private void cancelPendingOrThrow(Long reservationId) {
+        OffsetDateTime now = OffsetDateTime.now();
+        int updated = reservationRepository.cancelPending(reservationId,
+                ReservationStatus.PENDING_PAYMENT, ReservationStatus.CANCELED, now);
+        if (updated == 1) {
+            return;
+        }
+
+        // 바뀐 게 없으면 DB에서 다시 읽어 이유 판단
+        Reservation reservation = findById(reservationId);
+        ReservationErrorCode errorCode = switch (reservation.getStatus()) {
+            case CANCELED -> ReservationErrorCode.RESERVATION_ALREADY_CANCELED;
+            case CONFIRMED -> ReservationErrorCode.RESERVATION_REFUND_REQUIRED;
+            case EXPIRED -> ReservationErrorCode.RESERVATION_EXPIRED;
+            // 결제 대기인데 안 바뀜 = 결제 시간이 지났거나, 이용 시작 시간이 지남
+            case PENDING_PAYMENT -> !reservation.getExpiresAt().isAfter(now)
+                    ? ReservationErrorCode.RESERVATION_EXPIRED
+                    : ReservationErrorCode.CANCEL_PERIOD_PASSED;
+            default -> ReservationErrorCode.INVALID_RESERVATION_STATUS;
+        };
+        throw new BusinessException(errorCode);
     }
 
     private Pageable pageable(ReservationSortType sortType, int page, int size) {
