@@ -6,6 +6,7 @@ import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.exception.ReservationErrorCode;
 import com.roomit.roomit.reservation.repository.ReservationRepository;
 import com.roomit.roomit.reservation.repository.ReservationSpecs;
+import com.roomit.roomit.reservation.service.dto.ReservedTimeSlot;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -15,7 +16,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -23,6 +27,8 @@ import java.time.OffsetDateTime;
 public class ReservationService {
 
     private static final int MAX_PAGE_SIZE = 50;
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final int RESERVED_TIME_WEEKS = 4;
 
     private final ReservationRepository reservationRepository;
     // TODO: Space 코드 연결 시 SpaceDataAccess 주입
@@ -67,6 +73,17 @@ public class ReservationService {
     public int expireOverdueReservations() {
         return reservationRepository.expireOverdue(
                 ReservationStatus.PENDING_PAYMENT, ReservationStatus.EXPIRED, OffsetDateTime.now());
+    }
+
+    // 공간의 예약된 시간 목록: 오늘 00:00(한국 시간)부터 4주 동안, 시간을 막고 있는 예약만
+    // (다른 도메인에서 예약 가능 시간을 계산할 때 사용)
+    public List<ReservedTimeSlot> findReservedTimeSlots(Long spaceId) {
+        OffsetDateTime now = OffsetDateTime.now(KST);
+        OffsetDateTime from = LocalDate.now(KST).atStartOfDay(KST).toOffsetDateTime();
+        OffsetDateTime to = from.plusWeeks(RESERVED_TIME_WEEKS);
+
+        return reservationRepository.findReservedTimeSlots(spaceId, from, to,
+                ReservationStatus.CONFIRMED, ReservationStatus.PENDING_PAYMENT, now);
     }
 
     // 예약 번호로 조회 (본인 확인 없음: 관리자 상세, 결제 연동 등 내부용)
