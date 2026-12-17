@@ -1,8 +1,13 @@
 package com.roomit.roomit.space.service;
 
 import com.roomit.roomit.branch.domain.Branch;
+import com.roomit.roomit.branch.domain.BranchOperatingHour;
 import com.roomit.roomit.branch.repository.BranchDataAccess;
+import com.roomit.roomit.branch.repository.BranchOperatingHourDataAccess;
 import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.reservation.domain.Reservation;
+import com.roomit.roomit.reservation.domain.ReservationStatus;
+import com.roomit.roomit.space.controller.dto.AvailabilityResponse;
 import com.roomit.roomit.space.controller.dto.SpaceCreateRequest;
 import com.roomit.roomit.space.controller.dto.SpaceInfo;
 import com.roomit.roomit.space.controller.dto.SpaceUpdateRequest;
@@ -15,17 +20,29 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 
 @Service
 @Transactional(readOnly = true)
 public class SpaceService {
 
+    private static final List<ReservationStatus> BLOCKING_RESERVATION_STATUSES =
+            List.of(ReservationStatus.PENDING_PAYMENT, ReservationStatus.CONFIRMED);
+
     @Autowired
     private SpaceDataAccess spaceDataAccess;
 
     @Autowired
     private BranchDataAccess branchDataAccess;
+
+    @Autowired
+    private BranchOperatingHourDataAccess branchOperatingHourDataAccess;
+
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
 
     public List<SpaceInfo> getSpaces(Long branchId) {
         // 삭제된 지점에는 공간 목록을 보이게 하지 않음.
@@ -38,6 +55,34 @@ public class SpaceService {
 
     public SpaceInfo getSpace(Long spaceId) {
         return SpaceInfo.from(findActiveSpace(spaceId));
+    }
+
+    public AvailabilityResponse getAvailability(Long spaceId, LocalDate date) {
+        // 선택한 공간이 속한 지점의 해당 요일 영업시간을 가져옴.
+        Space space = findActiveSpace(spaceId);
+        short dayOfWeek = (short) date.getDayOfWeek().getValue();
+        BranchOperatingHour operatingHour = branchOperatingHourDataAccess
+                .findByBranch_IdAndDayOfWeek(space.getBranch().getId(), dayOfWeek)
+                .orElse(null);
+
+        OffsetDateTime dayStart = date.atStartOfDay(BUSINESS_ZONE).toOffsetDateTime();
+        OffsetDateTime dayEnd = date.plusDays(1).atStartOfDay(BUSINESS_ZONE).toOffsetDateTime();
+
+        // 결제가 진행 중이거나 확정된 예약은 이미 차 있는 시간으로 가져옴.
+        List<Reservation> reservations = spaceDataAccess.findReservationsOverlapping(
+                spaceId, dayStart, dayEnd, BLOCKING_RESERVATION_STATUSES);
+
+        // 영업시간이 등록되지 않았거나 휴무일이면 영업하지 않는 날로 표시.
+        boolean closed = operatingHour == null || operatingHour.isClosed();
+        LocalTime openTime = closed ? null : operatingHour.getOpenTime();
+        LocalTime closeTime = closed ? null : operatingHour.getCloseTime();
+        // 화면에 보여줄 예약 시작·종료 시각과 결제 만료 시각을 응답에 담음.
+        List<AvailabilityResponse.OccupiedTime> occupied = reservations.stream()
+                .map(reservation -> new AvailabilityResponse.OccupiedTime(
+                        reservation.getStartAt(), reservation.getEndAt(), reservation.getExpiresAt()))
+                .toList();
+
+        return new AvailabilityResponse(closed, openTime, closeTime, occupied);
     }
 
     @Transactional

@@ -1,6 +1,7 @@
 package com.roomit.roomit.space.controller;
 
 import com.roomit.roomit.global.response.ApiResponse;
+import com.roomit.roomit.space.controller.dto.AvailabilityResponse;
 import com.roomit.roomit.space.controller.dto.SpaceCreateRequest;
 import com.roomit.roomit.space.controller.dto.SpaceInfo;
 import com.roomit.roomit.space.controller.dto.SpaceUpdateRequest;
@@ -10,7 +11,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.format.annotation.DateTimeFormat;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -38,6 +41,15 @@ public class SpaceController {
     @GetMapping("/spaces/{spaceId}")
     public ApiResponse<SpaceInfo> getSpace(@PathVariable Long spaceId) {
         return new ApiResponse<>(HttpStatus.OK, "조회에 성공했습니다.", spaceService.getSpace(spaceId));
+    }
+
+    @GetMapping("/space/availability/{spaceId}")
+    // 선택한 공간의 특정 날짜 예약 구간을 조회해 예약 불가 시간 표시용으로 반환.
+    public ApiResponse<AvailabilityResponse> getAvailability(
+            @PathVariable("spaceId") Long spaceId,
+            @RequestParam("date") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return new ApiResponse<>(HttpStatus.OK, "조회에 성공했습니다.",
+                spaceService.getAvailability(spaceId, date));
     }
 
     @PutMapping("/spaces/{spaceId}")
