@@ -6,6 +6,7 @@ import com.roomit.roomit.payment.controller.dto.PaymentFailRequest;
 import com.roomit.roomit.payment.controller.dto.PaymentPrepareRequest;
 import com.roomit.roomit.payment.controller.dto.PaymentPrepareResponse;
 import com.roomit.roomit.payment.service.PaymentService;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -16,8 +17,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/payments")
+@RequestMapping("/api/user/payments")
 @RequiredArgsConstructor
+@SecurityRequirement(name = "bearerAuth")
 public class PaymentController {
     private final PaymentService paymentService;
 
