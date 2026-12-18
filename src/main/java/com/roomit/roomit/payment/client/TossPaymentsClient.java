@@ -43,6 +43,18 @@ public class TossPaymentsClient {
                 .body(body)
                 .retrieve()
                 .body(String.class);
+
+    }
+    public String cancel(String paymentKey, String cancelReason) {
+        Map<String, Object> body = Map.of(
+          "cancelReason", cancelReason
+        );
+        return restClient.post()
+                .uri("/v1/payments/{paymentKey}/cancel", paymentKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(String.class);
     }
 
 }
