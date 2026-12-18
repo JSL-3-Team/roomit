@@ -2,12 +2,19 @@ package com.roomit.roomit.branch.service;
 
 import com.roomit.roomit.branch.controller.dto.BranchCreateRequest;
 import com.roomit.roomit.branch.controller.dto.BranchInfo;
+import com.roomit.roomit.branch.controller.dto.BranchUpdateRequest;
 import com.roomit.roomit.branch.client.KakaoLocalClient;
 import com.roomit.roomit.branch.domain.Branch;
 import com.roomit.roomit.branch.exception.BranchErrorCode;
 import com.roomit.roomit.branch.repository.BranchDataAccess;
+import com.roomit.roomit.branch.repository.BranchSearchProjection;
+import com.roomit.roomit.branch.domain.StoreStatus;
+import com.roomit.roomit.branch.controller.dto.BranchSearchResult;
 import com.roomit.roomit.global.exception.BusinessException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -23,7 +30,8 @@ public class BranchService {
     }
 
     public List<BranchInfo> getBranches(){
-        return branchDataAccess.findAll()
+        // 삭제된 지점은 일반 목록에서 제외한다.
+        return branchDataAccess.findAllByDeletedAtIsNullOrderByIdAsc()
                 .stream()
                 .map(BranchInfo::from)
                 .toList();
@@ -43,9 +51,61 @@ public class BranchService {
     }
 
     public BranchInfo getBranch(Long branchId){
-        Branch branch = branchDataAccess.findById(branchId)
+        Branch branch = branchDataAccess.findByIdAndDeletedAtIsNull(branchId)
                 .orElseThrow(() -> new BusinessException(BranchErrorCode.BRANCH_NOT_FOUND));
 
         return BranchInfo.from(branch);
+    }
+
+    @Transactional
+    public BranchInfo updateBranch(Long branchId, BranchUpdateRequest request) {
+        Branch branch = findActiveBranch(branchId);
+        // 주소를 변경할 때 좌표가 예전 주소에 남지 않도록 Kakao에서 다시 조회한다.
+        KakaoLocalClient.Coordinates coordinates = kakaoLocalClient.findCoordinates(request.address());
+        branch.update(request.name(), request.address(), request.phoneNumber(),
+                coordinates.latitude(), coordinates.longitude());
+        return BranchInfo.from(branch);
+    }
+
+    @Transactional
+    public BranchInfo changeStatus(Long branchId, StoreStatus status) {
+        Branch branch = findActiveBranch(branchId);
+        branch.changeStatus(status);
+        return BranchInfo.from(branch);
+    }
+
+    @Transactional
+    public void deleteBranch(Long branchId) {
+        findActiveBranch(branchId).delete();
+    }
+
+    public Page<BranchSearchResult> search(String keyword, Double latitude, Double longitude,
+                                           Double radiusKm, boolean reservableOnly,
+                                           String sort, int page, int size) {
+        String normalizedSort = sort == null ? "DEFAULT" : sort.trim().toUpperCase();
+        // 거리순이나 반경 검색은 기준 좌표가 필요, 좌표 입력을 먼저 검증한다.
+        if (!normalizedSort.equals("DEFAULT") && !normalizedSort.equals("DISTANCE")) {
+            throw new BusinessException(BranchErrorCode.INVALID_BRANCH_SEARCH);
+        }
+        boolean hasLatitude = latitude != null;
+        boolean hasLongitude = longitude != null;
+        boolean distanceSort = normalizedSort.equals("DISTANCE");
+        if (hasLatitude != hasLongitude || (distanceSort && !hasLatitude)
+                || (radiusKm != null && (!hasLatitude || radiusKm <= 0))
+                || (hasLatitude && (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180))) {
+            throw new BusinessException(BranchErrorCode.INVALID_BRANCH_SEARCH);
+        }
+        // 조건과 페이지를 DB에 전달해 필터링·거리순 정렬을 메모리 전체 조회 없이 수행한다.
+        Page<BranchSearchProjection> result = branchDataAccess.search(
+                keyword == null || keyword.isBlank() ? null : keyword.trim(), latitude, longitude,
+                radiusKm, reservableOnly, distanceSort, PageRequest.of(page, size));
+        return result.map(item -> new BranchSearchResult(item.getId(), item.getName(), item.getAddress(),
+                item.getPhoneNumber(), item.getLatitude(), item.getLongitude(), item.getStatus(),
+                item.getDistanceKm(), Boolean.TRUE.equals(item.getReservationAvailable())));
+    }
+
+    private Branch findActiveBranch(Long branchId) {
+        return branchDataAccess.findByIdAndDeletedAtIsNull(branchId)
+                .orElseThrow(() -> new BusinessException(BranchErrorCode.BRANCH_NOT_FOUND));
     }
 }
