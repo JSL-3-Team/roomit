@@ -5,6 +5,7 @@ import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.exception.ReservationErrorCode;
 import com.roomit.roomit.reservation.repository.ReservationRepository;
+import jakarta.persistence.EntityManager;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,9 @@ class ReservationServiceCancelTest {
 
     @Autowired
     private ReservationRepository reservationRepository;
+
+    @Autowired
+    private EntityManager entityManager;
 
     // ===== 사용자 취소 =====
 
@@ -132,8 +136,9 @@ class ReservationServiceCancelTest {
 
         assertThat(result).isEqualTo(ReservationCancelResult.CANCELED);
         assertThat(result.isSuccess()).isTrue();
-        assertThat(reload(id).getStatus()).isEqualTo(ReservationStatus.CANCELED);
-        assertThat(reload(id).getCanceledAt()).isNotNull();
+        Reservation reservation = reload(id);
+        assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CANCELED);
+        assertThat(reservation.getCanceledAt()).isNotNull();
     }
 
     @Test
@@ -169,6 +174,19 @@ class ReservationServiceCancelTest {
         assertThat(result.isSuccess()).isFalse();
     }
 
+    @Test
+    @DisplayName("결제: cancel을 불러도 같은 트랜잭션의 다른 엔티티는 계속 관리됨")
+    void cancelKeepsOtherEntitiesManaged() {
+        Long id = saveTomorrow();
+        reservationService.confirm(id);
+        // 결제 쪽이 들고 있는 엔티티 역할
+        Reservation other = reservationRepository.findById(saveTomorrow()).orElseThrow();
+
+        reservationService.cancel(id);
+
+        assertThat(entityManager.contains(other)).isTrue();
+    }
+
     // ===== 도우미 =====
 
     // 내일 정각, 1시간짜리 결제 대기 예약
@@ -183,8 +201,9 @@ class ReservationServiceCancelTest {
         return saved.getId();
     }
 
-    // DB에서 다시 읽기
+    // DB에서 다시 읽기 (JPA에 남아 있는 예전 값을 비우고 읽음)
     private Reservation reload(Long id) {
+        entityManager.clear();
         return reservationRepository.findById(id).orElseThrow();
     }
 

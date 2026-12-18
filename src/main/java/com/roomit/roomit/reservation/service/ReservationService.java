@@ -6,6 +6,7 @@ import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.exception.ReservationErrorCode;
 import com.roomit.roomit.reservation.repository.ReservationRepository;
 import com.roomit.roomit.reservation.repository.ReservationSpecs;
+import com.roomit.roomit.reservation.service.dto.ReservationState;
 import com.roomit.roomit.reservation.service.dto.ReservedTimeSlot;
 import com.roomit.roomit.space.domain.Space;
 import com.roomit.roomit.space.domain.SpaceStatus;
@@ -99,9 +100,9 @@ public class ReservationService {
             return ReservationConfirmResult.CONFIRMED;
         }
 
-        // 바뀐 게 없으면 현재 상태를 보고 이유 판단
-        return reservationRepository.findById(reservationId)
-                .map(reservation -> switch (reservation.getStatus()) {
+        // 바뀐 게 없으면 DB의 현재 상태를 보고 이유 판단
+        return reservationRepository.findStateById(reservationId)
+                .map(state -> switch (state.status()) {
                     case CONFIRMED -> ReservationConfirmResult.ALREADY_CONFIRMED;
                     // 결제 대기인데 안 바뀜 = 시간이 지났는데 스케줄러가 아직 안 돈 경우
                     case EXPIRED, PENDING_PAYMENT -> ReservationConfirmResult.EXPIRED;
@@ -134,8 +135,9 @@ public class ReservationService {
             return ReservationCancelResult.CANCELED;
         }
 
-        return reservationRepository.findById(reservationId)
-                .map(reservation -> reservation.getStatus() == ReservationStatus.CANCELED
+        // 바뀐 게 없으면 DB의 현재 상태를 보고 이유 판단
+        return reservationRepository.findStateById(reservationId)
+                .map(state -> state.status() == ReservationStatus.CANCELED
                         ? ReservationCancelResult.ALREADY_CANCELED
                         : ReservationCancelResult.INVALID_STATUS)
                 .orElse(ReservationCancelResult.NOT_FOUND);
@@ -191,14 +193,15 @@ public class ReservationService {
             return;
         }
 
-        // 바뀐 게 없으면 DB에서 다시 읽어 이유 판단
-        Reservation reservation = findById(reservationId);
-        ReservationErrorCode errorCode = switch (reservation.getStatus()) {
+        // 바뀐 게 없으면 DB의 현재 상태를 보고 이유 판단
+        ReservationState state = reservationRepository.findStateById(reservationId)
+                .orElseThrow(() -> new BusinessException(ReservationErrorCode.RESERVATION_NOT_FOUND));
+        ReservationErrorCode errorCode = switch (state.status()) {
             case CANCELED -> ReservationErrorCode.RESERVATION_ALREADY_CANCELED;
             case CONFIRMED -> ReservationErrorCode.RESERVATION_REFUND_REQUIRED;
             case EXPIRED -> ReservationErrorCode.RESERVATION_EXPIRED;
             // 결제 대기인데 안 바뀜 = 결제 시간이 지났거나, 이용 시작 시간이 지남
-            case PENDING_PAYMENT -> !reservation.getExpiresAt().isAfter(now)
+            case PENDING_PAYMENT -> !state.expiresAt().isAfter(now)
                     ? ReservationErrorCode.RESERVATION_EXPIRED
                     : ReservationErrorCode.CANCEL_PERIOD_PASSED;
             default -> ReservationErrorCode.INVALID_RESERVATION_STATUS;

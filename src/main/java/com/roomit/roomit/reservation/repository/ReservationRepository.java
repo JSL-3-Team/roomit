@@ -2,6 +2,7 @@ package com.roomit.roomit.reservation.repository;
 
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
+import com.roomit.roomit.reservation.service.dto.ReservationState;
 import com.roomit.roomit.reservation.service.dto.ReservedTimeSlot;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -11,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface ReservationRepository extends JpaRepository<Reservation, Long>,
         JpaSpecificationExecutor<Reservation> {
@@ -50,7 +52,16 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
                                                  @Param("pending") ReservationStatus pending,
                                                  @Param("now") OffsetDateTime now);
 
+    // 예약의 현재 상태와 결제 만료 시각만 DB에서 바로 읽기 (확정·취소 실패 이유 판단용)
+    @Query("""
+            select new com.roomit.roomit.reservation.service.dto.ReservationState(r.status, r.expiresAt)
+            from Reservation r
+            where r.id = :id
+            """)
+    Optional<ReservationState> findStateById(@Param("id") Long id);
+
     // 만료 시각이 지난 결제 대기 예약을 한 번에 만료로 변경 (스케줄러용)
+    // 스케줄러가 혼자 실행하는 트랜잭션이라 영속성 컨텍스트를 비워도 영향 없음
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update Reservation r
@@ -64,7 +75,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
 
     // 결제 대기 중이고 아직 만료 전인 예약만 확정으로 변경 (결제 완료 후 호출)
     // 반환값: 바뀐 줄 수 (1 = 확정 성공, 0 = 조건에 안 맞음)
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    // 결제 쪽 트랜잭션 안에서 불리므로 영속성 컨텍스트를 비우지 않음 (clearAutomatically 없음)
+    @Modifying(flushAutomatically = true)
     @Query("""
             update Reservation r
             set r.status = :confirmed
@@ -79,7 +91,7 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
 
     // 결제 대기 예약 취소 (사용자, 관리자용)
     // 조건: 결제 대기 + 결제 시간 만료 전 + 이용 시작 전
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Modifying(flushAutomatically = true)
     @Query("""
             update Reservation r
             set r.status = :canceled,
@@ -96,7 +108,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
 
     // 확정 예약 취소 (결제 쪽에서 환불 완료 후 호출)
     // 조건: 확정 상태 (환불이 이미 끝났으므로 시간 조건 없음)
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    // 결제 쪽 트랜잭션 안에서 불리므로 영속성 컨텍스트를 비우지 않음 (clearAutomatically 없음)
+    @Modifying(flushAutomatically = true)
     @Query("""
             update Reservation r
             set r.status = :canceled,
