@@ -73,6 +73,19 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
                       @Param("expired") ReservationStatus expired,
                       @Param("now") OffsetDateTime now);
 
+    // 이용 시간이 끝난 확정 예약을 한 번에 이용 완료로 변경 (스케줄러용)
+    // 스케줄러가 혼자 실행하는 트랜잭션이라 영속성 컨텍스트를 비워도 영향 없음
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update Reservation r
+            set r.status = :completed
+            where r.status = :confirmed
+              and r.endAt <= :now
+            """)
+    int completeFinished(@Param("confirmed") ReservationStatus confirmed,
+                         @Param("completed") ReservationStatus completed,
+                         @Param("now") OffsetDateTime now);
+
     // 결제 대기 중이고 아직 만료 전인 예약만 확정으로 변경 (결제 완료 후 호출)
     // 반환값: 바뀐 줄 수 (1 = 확정 성공, 0 = 조건에 안 맞음)
     // 결제 쪽 트랜잭션 안에서 불리므로 영속성 컨텍스트를 비우지 않음 (clearAutomatically 없음)
