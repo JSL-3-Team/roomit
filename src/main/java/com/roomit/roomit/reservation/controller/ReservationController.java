@@ -27,10 +27,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "예약", description = "예약 생성, 조회, 취소 API")
+@Tag(name = "예약", description = "예약 생성, 조회, 취소 API (로그인한 회원)")
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/api/reservations")
+@RequestMapping("/api/user/reservations")
 public class ReservationController {
 
     private final ReservationService reservationService;
