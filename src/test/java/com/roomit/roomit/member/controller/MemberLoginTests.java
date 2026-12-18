@@ -58,16 +58,19 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest({MemberAuthController.class, MemberController.class})
+@WebMvcTest({MemberAuthController.class, MemberProfileController.class})
 @Import({MemberService.class, MemberTokenService.class, PasswordConfig.class, SecurityConfig.class,
         JwtConfig.class, JwtTokenService.class})
 class MemberLoginTests {
+
+    private static final String PROFILE_URL = "/api/user/member/profile";
 
     private static final long MEMBER_ID = 42L;
     private static final String EMAIL = "member@example.com";
@@ -101,17 +104,77 @@ class MemberLoginTests {
     @Autowired
     private JwtDecoder jwtDecoder;
 
-    @Test
-    void returnsMemberAndAccessTokenAndAcceptsItForProfileLookup() throws Exception {
-        registerMember(PASSWORD);
+    @ParameterizedTest
+    @EnumSource(MemberRole.class)
+    void returnsMemberAndAccessTokenAndAcceptsItForProfileLookup(MemberRole role) throws Exception {
+        Member member = registerMember(PASSWORD);
+        ReflectionTestUtils.setField(member, "role", role);
 
         String token = accessToken();
-        mockMvc.perform(get("/api/member/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+        mockMvc.perform(get(PROFILE_URL).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(MEMBER_ID))
                 .andExpect(jsonPath("$.data.email").value(EMAIL))
                 .andExpect(jsonPath("$.data.accessToken").doesNotExist())
                 .andExpect(jsonPath("$.data.password").doesNotExist());
+    }
+
+    @Test
+    void updatesProvidedProfileFieldsForTheAuthenticatedMember() throws Exception {
+        Member member = registerMember(PASSWORD);
+        member.updateProfile(null, "010-1111-2222");
+        String token = accessToken();
+
+        mockMvc.perform(patch(PROFILE_URL)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"새 이름"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(MEMBER_ID))
+                .andExpect(jsonPath("$.data.name").value("새 이름"))
+                .andExpect(jsonPath("$.data.phoneNumber").value("010-1111-2222"));
+        verify(memberRepository).findByIdForUpdate(MEMBER_ID);
+    }
+
+    @Test
+    void rejectsBlankProfileFields() throws Exception {
+        registerMember(PASSWORD);
+        String token = accessToken();
+
+        mockMvc.perform(patch(PROFILE_URL)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phoneNumber":" "}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.errors[0].field").value("phoneNumber"));
+    }
+
+    @Test
+    void withdrawalExpiresTheCookieAndBlocksAccessLoginAndRefresh() throws Exception {
+        Member member = registerMember(PASSWORD);
+        MockHttpServletResponse login = loginResponse();
+        Cookie refreshCookie = login.getCookie(REFRESH_COOKIE);
+        String token = responseData(login).get("accessToken").stringValue();
+        String refreshToken = refreshCookie.getValue();
+        String sessionId = refreshToken.substring(0, refreshToken.indexOf('.'));
+        when(refreshTokenRepository.findMemberId(sessionId)).thenReturn(Optional.of(MEMBER_ID));
+
+        mockMvc.perform(delete(PROFILE_URL).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isNoContent())
+                .andExpect(cookie().maxAge(REFRESH_COOKIE, 0))
+                .andExpect(cookie().path(REFRESH_COOKIE, "/api/member/refresh"));
+        assertEquals(MemberState.WITHDRAWN, member.getState());
+        assertNotNull(member.getDeletedAt());
+
+        mockMvc.perform(get(PROFILE_URL).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("Member account inactive")));
+        refresh(refreshCookie).andExpect(status().isUnauthorized());
+        expectLoginFailure(PASSWORD);
     }
 
     @Test
@@ -217,7 +280,7 @@ class MemberLoginTests {
         verify(refreshTokenRepository).revoke(sessionId, refreshToken);
 
         when(accessTokenDenylist.isRevoked(tokenId)).thenReturn(true);
-        mockMvc.perform(get("/api/member/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+        mockMvc.perform(get(PROFILE_URL).header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -240,7 +303,7 @@ class MemberLoginTests {
 
     @Test
     void requiresATokenForProfileLookup() throws Exception {
-        mockMvc.perform(get("/api/member/me"))
+        mockMvc.perform(get(PROFILE_URL))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, startsWith("Bearer")));
     }
@@ -255,9 +318,9 @@ class MemberLoginTests {
                 .build();
         String wrongSignature = encode(otherEncoder, Instant.now().plusSeconds(900));
 
-        mockMvc.perform(get("/api/member/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
+        mockMvc.perform(get(PROFILE_URL).header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
                 .andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/member/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + wrongSignature))
+        mockMvc.perform(get(PROFILE_URL).header(HttpHeaders.AUTHORIZATION, "Bearer " + wrongSignature))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -267,7 +330,7 @@ class MemberLoginTests {
         String token = accessToken();
         ReflectionTestUtils.setField(member, "state", MemberState.SUSPENDED);
 
-        mockMvc.perform(get("/api/member/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+        mockMvc.perform(get(PROFILE_URL).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -316,6 +379,9 @@ class MemberLoginTests {
         ReflectionTestUtils.setField(member, "id", MEMBER_ID);
         when(memberRepository.findByEmail(EMAIL)).thenReturn(Optional.of(member));
         when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+        when(memberRepository.findByIdForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
+        when(memberRepository.existsByIdAndState(MEMBER_ID, MemberState.ACTIVE))
+                .thenAnswer(invocation -> member.getState() == MemberState.ACTIVE);
         return member;
     }
 

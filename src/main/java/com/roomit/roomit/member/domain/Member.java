@@ -67,6 +67,20 @@ public class Member {
         this.phoneNumber = phoneNumber;
     }
 
+    public void updateProfile(String name, String phoneNumber) {
+        if (name != null) {
+            this.name = name;
+        }
+        if (phoneNumber != null) {
+            this.phoneNumber = phoneNumber;
+        }
+    }
+
+    public void withdraw() {
+        this.state = MemberState.WITHDRAWN;
+        this.deletedAt = OffsetDateTime.now();
+    }
+
     @PreUpdate
     protected void onUpdate() {
         this.updatedAt = OffsetDateTime.now();

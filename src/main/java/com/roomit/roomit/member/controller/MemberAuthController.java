@@ -6,6 +6,7 @@ import com.roomit.roomit.global.response.ApiResponse;
 import com.roomit.roomit.member.controller.dto.MemberLoginRequest;
 import com.roomit.roomit.member.controller.dto.MemberLoginResponse;
 import com.roomit.roomit.member.controller.dto.MemberTokenResponse;
+import com.roomit.roomit.member.cookie.RefreshTokenCookie;
 import com.roomit.roomit.member.domain.Member;
 import com.roomit.roomit.member.service.MemberService;
 import com.roomit.roomit.member.service.MemberTokenService;
@@ -20,7 +21,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
@@ -32,14 +32,11 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.time.Duration;
-
 @Tag(name = "회원 인증", description = "로그인, 토큰 갱신 및 로그아웃 API")
 @RestController
 @RequestMapping("/api/member")
 @RequiredArgsConstructor
 public class MemberAuthController {
-    private static final String REFRESH_COOKIE_NAME = "__Secure-roomit-refresh";
     private static final DefaultBearerTokenResolver BEARER_TOKENS = new DefaultBearerTokenResolver();
 
     private final MemberService memberService;
@@ -52,7 +49,7 @@ public class MemberAuthController {
         Tokens tokens = memberTokenService.issue(member);
         MemberLoginResponse data = MemberLoginResponse.from(member, tokens);
         return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, refreshCookie(tokens.refreshToken(), tokens.refreshLifetime()))
+                .header(HttpHeaders.SET_COOKIE, RefreshTokenCookie.create(tokens.refreshToken(), tokens.refreshLifetime()))
                 .body(new ApiResponse<>(HttpStatus.OK, "로그인에 성공했습니다.", data));
     }
 
@@ -61,11 +58,11 @@ public class MemberAuthController {
     public ResponseEntity<ApiResponse<MemberTokenResponse>> refresh(
             @Parameter(required = true, example = "XMLHttpRequest")
             @RequestHeader(name = "X-Requested-With", required = false) String requestedWith,
-            @Parameter(hidden = true) @CookieValue(name = REFRESH_COOKIE_NAME, required = false) String refreshToken) {
+            @Parameter(hidden = true) @CookieValue(name = RefreshTokenCookie.NAME, required = false) String refreshToken) {
         requireAjaxRequest(requestedWith);
         Tokens tokens = memberTokenService.refresh(refreshToken);
         return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, refreshCookie(tokens.refreshToken(), tokens.refreshLifetime()))
+                .header(HttpHeaders.SET_COOKIE, RefreshTokenCookie.create(tokens.refreshToken(), tokens.refreshLifetime()))
                 .body(new ApiResponse<>(HttpStatus.OK, "토큰을 갱신했습니다.", MemberTokenResponse.from(tokens)));
     }
 
@@ -76,12 +73,12 @@ public class MemberAuthController {
     public ResponseEntity<Void> logout(
             @Parameter(required = true, example = "XMLHttpRequest")
             @RequestHeader(name = "X-Requested-With", required = false) String requestedWith,
-            @Parameter(hidden = true) @CookieValue(name = REFRESH_COOKIE_NAME, required = false) String refreshToken,
+            @Parameter(hidden = true) @CookieValue(name = RefreshTokenCookie.NAME, required = false) String refreshToken,
             HttpServletRequest request) {
         requireAjaxRequest(requestedWith);
         memberTokenService.logout(refreshToken, logoutAccessToken(request));
         return ResponseEntity.noContent()
-                .header(HttpHeaders.SET_COOKIE, refreshCookie("", Duration.ZERO))
+                .header(HttpHeaders.SET_COOKIE, RefreshTokenCookie.expired())
                 .build();
     }
 
@@ -97,15 +94,5 @@ public class MemberAuthController {
         } catch (OAuth2AuthenticationException ignored) {
             return null;
         }
-    }
-
-    private static String refreshCookie(String value, Duration maxAge) {
-        return ResponseCookie.from(REFRESH_COOKIE_NAME, value)
-                .httpOnly(true)
-                .secure(true)
-                .sameSite("Strict")
-                .path("/api/member/refresh")
-                .maxAge(maxAge)
-                .build().toString();
     }
 }

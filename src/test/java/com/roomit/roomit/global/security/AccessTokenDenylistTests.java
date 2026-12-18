@@ -1,14 +1,18 @@
 package com.roomit.roomit.global.security;
 
+import com.roomit.roomit.member.domain.Member;
+import com.roomit.roomit.member.repository.MemberRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -29,9 +33,15 @@ class AccessTokenDenylistTests {
     @Autowired
     private StringRedisTemplate redis;
 
+    @Autowired
+    private MemberRepository memberRepository;
+
     @Test
+    @Transactional
     void revokedJwtIsRejectedAndRedisExpiresTheEntryAtTokenExpiry() {
-        var token = tokenService.issueAccessToken(42L, "USER");
+        Member member = memberRepository.saveAndFlush(new Member(
+                UUID.randomUUID() + "@example.com", "Member", "unused-password-hash", null));
+        var token = tokenService.issueAccessToken(member.getId(), member.getRole().name());
         String key = "member:access:revoked:" + token.getId();
         try {
             decoder.decode(token.getTokenValue());

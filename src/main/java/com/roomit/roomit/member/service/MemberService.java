@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -39,7 +40,23 @@ public class MemberService {
     }
 
     public Member getActiveMember(long memberId) {
-        return memberRepository.findById(memberId)
+        return requireActive(memberRepository.findById(memberId));
+    }
+
+    @Transactional
+    public Member updateProfile(long memberId, String name, String phoneNumber) {
+        Member member = requireActive(memberRepository.findByIdForUpdate(memberId));
+        member.updateProfile(name, phoneNumber);
+        return member;
+    }
+
+    @Transactional
+    public void withdraw(long memberId) {
+        requireActive(memberRepository.findByIdForUpdate(memberId)).withdraw();
+    }
+
+    private static Member requireActive(Optional<Member> candidate) {
+        return candidate
                 .filter(member -> member.getState() == MemberState.ACTIVE)
                 .orElseThrow(() -> new BusinessException(MemberErrorCode.AUTHENTICATION_REQUIRED));
     }
