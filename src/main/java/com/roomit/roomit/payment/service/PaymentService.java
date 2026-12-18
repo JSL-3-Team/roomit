@@ -151,4 +151,23 @@ public class PaymentService {
         paymentHistoryRepository.save(failedHistory);
     }
 
+    @Transactional
+    public int expireOverduePayments() {
+        List<Payment> overduePayments = paymentRepository
+                .findAllByStatusAndExpiredAtBefore(PaymentStatus.READY, OffsetDateTime.now());
+
+        for (Payment payment : overduePayments) {
+            payment.expire();
+
+            PaymentHistory expiredHistory = new PaymentHistory(payment.getId(), PaymentStatus.READY,
+                    PaymentStatus.EXPIRED, "PAYMENT_EXPIRED", null);
+
+
+            paymentHistoryRepository.save(expiredHistory);
+
+        }
+        return overduePayments.size();
+
+    }
+
 }
