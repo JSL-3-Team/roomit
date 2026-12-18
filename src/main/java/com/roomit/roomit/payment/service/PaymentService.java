@@ -4,22 +4,25 @@ package com.roomit.roomit.payment.service;
 import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.payment.client.TossPaymentsClient;
 import com.roomit.roomit.payment.client.dto.TossConfirmResponse;
-import com.roomit.roomit.payment.controller.dto.PaymentConfirmRequest;
-import com.roomit.roomit.payment.controller.dto.PaymentFailRequest;
-import com.roomit.roomit.payment.controller.dto.PaymentPrepareRequest;
-import com.roomit.roomit.payment.controller.dto.PaymentPrepareResponse;
+import com.roomit.roomit.payment.controller.dto.*;
 import com.roomit.roomit.payment.domain.Payment;
 import com.roomit.roomit.payment.domain.PaymentHistory;
 import com.roomit.roomit.payment.domain.PaymentStatus;
 import com.roomit.roomit.payment.exception.PaymentErrorCode;
 import com.roomit.roomit.payment.repository.PaymentHistoryRepository;
 import com.roomit.roomit.payment.repository.PaymentRepository;
+import com.roomit.roomit.reservation.domain.Reservation;
+import com.roomit.roomit.reservation.domain.ReservationStatus;
+import com.roomit.roomit.reservation.service.ReservationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -27,20 +30,50 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class PaymentService {
 
+    private static final List<PaymentStatus> ACTIVE_STATUSES= List.of(
+            PaymentStatus.READY,
+            PaymentStatus.IN_PROGRESS,
+            PaymentStatus.DONE,
+            PaymentStatus.CANCEL_IN_PROGRESS
+    );
+
+
     private final PaymentRepository paymentRepository;
     private final PaymentHistoryRepository paymentHistoryRepository;
     private final TossPaymentsClient tossPaymentsClient;
     private final JsonMapper jsonMapper;
 
+    private final ReservationService reservationService;
+
+
     @Transactional
-    public PaymentPrepareResponse prepare(PaymentPrepareRequest request) {
-        Long amount = paymentRepository.findReservationTotalPrice(request.reservationId())
-                .orElseThrow(() -> new BusinessException(PaymentErrorCode.RESERVATION_NOT_FOUND));
+    public PaymentPrepareResponse prepare(Long memberId, PaymentPrepareRequest request) {
+        Reservation reservation = reservationService.findMyReservation(request.reservationId(), memberId);
+        Long amount = reservation.getTotalPrice();
+
+        if(reservation.getStatus() != ReservationStatus.PENDING_PAYMENT || !reservation.getExpiresAt()
+                .isAfter(OffsetDateTime.now())) {
+            throw new BusinessException(PaymentErrorCode.RESERVATION_NOT_PAYABLE);
+        }
+
+        Optional<Payment> activePayment =  paymentRepository.findByReservationIdAndStatusIn(request.reservationId(), ACTIVE_STATUSES);
+
+        if(activePayment.isPresent()) {
+            Payment existingPayment = activePayment.get();
+
+            if (existingPayment.getStatus() != PaymentStatus.READY) {
+                throw new BusinessException(PaymentErrorCode.PAYMENT_ALREADY_EXISTS);
+
+            }
+            if (existingPayment.getExpiredAt().isAfter(OffsetDateTime.now())) {
+                return PaymentPrepareResponse.from(existingPayment);
+            }
+        }
 
         String orderId = UUID.randomUUID().toString();
 
-        OffsetDateTime expiredAt = OffsetDateTime.now().plusMinutes(10);
-        Payment payment = new Payment(orderId, request.reservationId(), request.memberId(), amount, expiredAt);
+        OffsetDateTime expiredAt = reservation.getExpiresAt();
+        Payment payment = new Payment(orderId, request.reservationId(), memberId, amount, expiredAt);
 
         paymentRepository.save(payment);
 
@@ -63,6 +96,10 @@ public class PaymentService {
 
         if(!request.amount().equals(payment.getAmount())) {
             throw new BusinessException(PaymentErrorCode.PAYMENT_AMOUNT_MISMATCH);
+        }
+
+        if (!payment.getExpiredAt().isAfter(OffsetDateTime.now())) {
+            throw new BusinessException(PaymentErrorCode.RESERVATION_NOT_PAYABLE);
         }
 
         // ③ 승인 시작 (startApproval)
@@ -94,6 +131,8 @@ public class PaymentService {
                 new PaymentHistory(payment.getId(), PaymentStatus.IN_PROGRESS, PaymentStatus.DONE, "PAYMENT_APPROVAL_APPROVED", null);
         paymentHistoryRepository.save(approvedHistory);
 
+        reservationService.confirm(payment.getReservationId());
+
     }
     @Transactional
     public void fail(PaymentFailRequest request) {
@@ -102,7 +141,7 @@ public class PaymentService {
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
         // ② 바뀌기 전 상태 기억해 두기
 
-        PaymentStatus beforeStatus = payment.getStatus();
+        PaymentStatus beforeStatus = payment.getStatus();  
 
         // ③ 실패 처리
         payment.fail(request.code(), request.message());
@@ -113,5 +152,36 @@ public class PaymentService {
                 new PaymentHistory(payment.getId(), beforeStatus, PaymentStatus.FAILED, "PAYMENT_FAILED", request.message());
         paymentHistoryRepository.save(failedHistory);
     }
+
+    @Transactional
+    public int expireOverduePayments() {
+        List<Payment> overduePayments = paymentRepository
+                .findAllByStatusAndExpiredAtBefore(PaymentStatus.READY, OffsetDateTime.now());
+        for (Payment payment : overduePayments) {
+            payment.expire();
+
+            PaymentHistory expiredHistory = new PaymentHistory(payment.getId(), PaymentStatus.READY,
+                    PaymentStatus.EXPIRED, "PAYMENT_EXPIRED", null);
+
+
+            paymentHistoryRepository.save(expiredHistory);
+
+        }
+        return overduePayments.size();
+
+    }
+
+    public List<PaymentResponse> findMyPayments(Long memberId) {
+        List<Payment> payments = paymentRepository.findAllByMemberIdOrderByCreatedAtDesc(memberId);
+
+        List<PaymentResponse> responses = new ArrayList<>();
+
+        for (Payment payment : payments) {
+            responses.add(PaymentResponse.from(payment));
+        }
+
+        return responses;
+    }
+
 
 }
