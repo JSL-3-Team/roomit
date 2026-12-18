@@ -7,6 +7,9 @@ import com.roomit.roomit.reservation.exception.ReservationErrorCode;
 import com.roomit.roomit.reservation.repository.ReservationRepository;
 import com.roomit.roomit.reservation.repository.ReservationSpecs;
 import com.roomit.roomit.reservation.service.dto.ReservedTimeSlot;
+import com.roomit.roomit.space.domain.Space;
+import com.roomit.roomit.space.domain.SpaceStatus;
+import com.roomit.roomit.space.repository.SpaceDataAccess;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -31,7 +34,7 @@ public class ReservationService {
     private static final int RESERVED_TIME_WEEKS = 4;
 
     private final ReservationRepository reservationRepository;
-    // TODO: Space 코드 연결 시 SpaceDataAccess 주입
+    private final SpaceDataAccess spaceDataAccess;
 
     @Transactional
     public Reservation create(Long memberId, Long spaceId,
@@ -49,9 +52,20 @@ public class ReservationService {
             throw new BusinessException(ReservationErrorCode.PAST_RESERVATION_TIME);
         }
 
-        // TODO: Space 락 조회 (findByIdForUpdate)
-        // TODO: 방 상태 검사 -> SPACE_NOT_AVAILABLE
-        // TODO: 정원 검사 -> HEADCOUNT_EXCEEDED
+        // 공간 조회: 없거나 삭제된 공간이면 404
+        // TODO: 동시성 작업 때 락 조회(findByIdForUpdate)로 교체
+        Space space = spaceDataAccess.findByIdAndDeletedAtIsNull(spaceId)
+                .orElseThrow(() -> new BusinessException(ReservationErrorCode.SPACE_NOT_FOUND));
+
+        // 관리자가 막아 둔 방이면 거절
+        if (space.getStatus() != SpaceStatus.AVAILABLE) {
+            throw new BusinessException(ReservationErrorCode.SPACE_NOT_AVAILABLE);
+        }
+
+        // 정원보다 많은 인원이면 거절
+        if (headcount > space.getCapacity()) {
+            throw new BusinessException(ReservationErrorCode.HEADCOUNT_EXCEEDED);
+        }
 
         // 확정 예약, 아직 만료 전인 결제 대기 예약과 겹치면 거절
         if (reservationRepository.existsOverlapping(spaceId, startAt, endAt,
@@ -59,8 +73,8 @@ public class ReservationService {
             throw new BusinessException(ReservationErrorCode.RESERVATION_TIME_CONFLICT);
         }
 
-        // TODO: Space에서 가격을 읽도록 교체 (지금은 임시값)
-        long pricePerHour = 10000L;
+        // 가격: 예약 시점의 공간 가격을 예약에 복사해 둠 (나중에 공간 가격이 바뀌어도 이 예약은 그대로)
+        long pricePerHour = space.getPriceHour();
         long minutes = Duration.between(startAt, endAt).toMinutes();
         long totalPrice = pricePerHour * minutes / 60;
 
