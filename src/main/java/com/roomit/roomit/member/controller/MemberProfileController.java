@@ -3,6 +3,7 @@ package com.roomit.roomit.member.controller;
 import com.roomit.roomit.global.response.ApiResponse;
 import com.roomit.roomit.member.controller.dto.MemberProfileUpdateRequest;
 import com.roomit.roomit.member.controller.dto.MemberResponse;
+import com.roomit.roomit.member.controller.dto.MemberWithdrawalRequest;
 import com.roomit.roomit.member.cookie.RefreshTokenCookie;
 import com.roomit.roomit.member.service.MemberService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -12,6 +13,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -37,21 +39,25 @@ public class MemberProfileController {
         return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK, "회원 정보를 조회했습니다.", data));
     }
 
-    @Operation(summary = "내 회원 정보 수정", description = "이름과 전화번호 중 전달한 값을 수정합니다.",
+    @Operation(summary = "내 회원 정보 수정",
+            description = "현재 비밀번호를 확인하고 전달한 이름, 전화번호 또는 새 비밀번호를 저장합니다.",
             security = @SecurityRequirement(name = "bearerAuth"))
     @PatchMapping
     public ResponseEntity<ApiResponse<MemberResponse>> updateProfile(
             @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody MemberProfileUpdateRequest request) {
         MemberResponse data = MemberResponse.from(memberService.updateProfile(
-                Long.parseLong(jwt.getSubject()), request.name(), request.phoneNumber()));
+                Long.parseLong(jwt.getSubject()), request.currentPassword(), request.name(), request.phoneNumber(),
+                request.newPassword()));
         return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK, "회원 정보를 수정했습니다.", data));
     }
 
-    @Operation(summary = "회원 탈퇴", security = @SecurityRequirement(name = "bearerAuth"),
+    @Operation(summary = "회원 탈퇴", description = "요청 본문의 현재 비밀번호를 확인한 뒤 탈퇴합니다.",
+            security = @SecurityRequirement(name = "bearerAuth"),
             responses = @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "회원 탈퇴 완료"))
-    @DeleteMapping
-    public ResponseEntity<Void> withdraw(@AuthenticationPrincipal Jwt jwt) {
-        memberService.withdraw(Long.parseLong(jwt.getSubject()));
+    @DeleteMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Void> withdraw(
+            @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody MemberWithdrawalRequest request) {
+        memberService.withdraw(Long.parseLong(jwt.getSubject()), request.currentPassword());
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, RefreshTokenCookie.expired())
                 .build();

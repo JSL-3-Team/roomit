@@ -76,6 +76,10 @@ public class Member {
         }
     }
 
+    public void changePassword(String encodedPassword) {
+        this.password = encodedPassword;
+    }
+
     public void withdraw() {
         this.state = MemberState.WITHDRAWN;
         this.deletedAt = OffsetDateTime.now();

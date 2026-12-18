@@ -129,13 +129,54 @@ class MemberLoginTests {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name":"새 이름"}
-                                """))
+                                {"currentPassword":"%s","name":"새 이름"}
+                                """.formatted(PASSWORD)))
                 .andExpect(status().isOk())
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
                 .andExpect(jsonPath("$.data.id").value(MEMBER_ID))
                 .andExpect(jsonPath("$.data.name").value("새 이름"))
                 .andExpect(jsonPath("$.data.phoneNumber").value("010-1111-2222"));
         verify(memberRepository).findByIdForUpdate(MEMBER_ID);
+    }
+
+    @Test
+    void changesPasswordWithTheProfileAndKeepsTheCurrentLogin() throws Exception {
+        registerMember(PASSWORD);
+        String newPassword = "different-password!";
+        String token = accessToken();
+
+        mockMvc.perform(patch(PROFILE_URL)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"currentPassword":"%s","newPassword":"%s","name":"새 이름"}
+                                """.formatted(PASSWORD, newPassword)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("새 이름"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+
+        mockMvc.perform(get(PROFILE_URL).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk());
+        expectLoginFailure(PASSWORD);
+        login(newPassword).andExpect(status().isOk());
+    }
+
+    @Test
+    void rejectsInvalidOrUnchangedNewPasswordWithoutUpdatingTheProfile() throws Exception {
+        Member member = registerMember(PASSWORD);
+        String token = accessToken();
+
+        for (String newPassword : new String[]{"invalid", PASSWORD}) {
+            mockMvc.perform(patch(PROFILE_URL)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"currentPassword":"%s","newPassword":"%s","name":"새 이름"}
+                                    """.formatted(PASSWORD, newPassword)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        }
+        assertEquals("Member", member.getName());
     }
 
     @Test
@@ -147,8 +188,8 @@ class MemberLoginTests {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"phoneNumber":" "}
-                                """))
+                                {"currentPassword":"%s","phoneNumber":" "}
+                                """.formatted(PASSWORD)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.data.errors[0].field").value("phoneNumber"));
     }
@@ -163,7 +204,12 @@ class MemberLoginTests {
         String sessionId = refreshToken.substring(0, refreshToken.indexOf('.'));
         when(refreshTokenRepository.findMemberId(sessionId)).thenReturn(Optional.of(MEMBER_ID));
 
-        mockMvc.perform(delete(PROFILE_URL).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+        mockMvc.perform(delete(PROFILE_URL)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"currentPassword":"%s"}
+                                """.formatted(PASSWORD)))
                 .andExpect(status().isNoContent())
                 .andExpect(cookie().maxAge(REFRESH_COOKIE, 0))
                 .andExpect(cookie().path(REFRESH_COOKIE, "/api/member/refresh"));
@@ -175,6 +221,54 @@ class MemberLoginTests {
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("Member account inactive")));
         refresh(refreshCookie).andExpect(status().isUnauthorized());
         expectLoginFailure(PASSWORD);
+    }
+
+    @Test
+    void requiresTheCurrentPasswordForProfileEditsAndWithdrawal() throws Exception {
+        Member member = registerMember(PASSWORD);
+        String token = accessToken();
+
+        mockMvc.perform(patch(PROFILE_URL)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"새 이름"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.errors[0].field").value("currentPassword"));
+        mockMvc.perform(delete(PROFILE_URL)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.errors[0].field").value("currentPassword"));
+        assertEquals("Member", member.getName());
+        assertEquals(MemberState.ACTIVE, member.getState());
+    }
+
+    @Test
+    void rejectsProfileEditsAndWithdrawalWhenCurrentPasswordIsWrong() throws Exception {
+        Member member = registerMember(PASSWORD);
+        String token = accessToken();
+
+        mockMvc.perform(patch(PROFILE_URL)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"currentPassword":"wrong-password!","name":"새 이름"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(MemberErrorCode.CURRENT_PASSWORD_MISMATCH.getMessage()));
+        mockMvc.perform(delete(PROFILE_URL)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"currentPassword":"wrong-password!"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(MemberErrorCode.CURRENT_PASSWORD_MISMATCH.getMessage()));
+        assertEquals("Member", member.getName());
+        assertEquals(MemberState.ACTIVE, member.getState());
     }
 
     @Test
