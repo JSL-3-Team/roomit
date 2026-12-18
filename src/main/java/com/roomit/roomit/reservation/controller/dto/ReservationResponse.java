@@ -16,13 +16,14 @@ public record ReservationResponse(
         ReservationStatus status,
         OffsetDateTime expiresAt,
         long pricePerHour,
-        long totalPrice
+        long totalPrice,
+        OffsetDateTime canceledAt      // 취소된 시각 (취소 안 됐으면 null)
 ) {
 
     public static ReservationResponse from(Reservation r) {
         return new ReservationResponse(
                 r.getId(), r.getMemberId(), r.getSpaceId(), r.getStartAt(), r.getEndAt(),
                 r.getHeadcount(), r.getMemo(), r.getStatus(), r.getExpiresAt(),
-                r.getPricePerHour(), r.getTotalPrice());
+                r.getPricePerHour(), r.getTotalPrice(), r.getCanceledAt());
     }
 }
