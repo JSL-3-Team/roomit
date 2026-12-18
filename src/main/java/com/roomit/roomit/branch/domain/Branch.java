@@ -64,4 +64,27 @@ public class Branch {
         branch.createdAt = OffsetDateTime.now();
         return branch;
     }
+
+    // 주소가 바뀌면 서비스에서 다시 조회한 좌표까지 함께 갱신
+    public void update(String name, String address, String phoneNumber,
+                       BigDecimal latitude, BigDecimal longitude) {
+        this.name = name;
+        this.address = address;
+        this.phoneNumber = phoneNumber;
+        this.latitude = latitude;
+        this.longitude = longitude;
+        this.updatedAt = OffsetDateTime.now();
+    }
+
+    // 운영 상태 변경 시 수정 시각도 함께 기록
+    public void changeStatus(StoreStatus status) {
+        this.status = status;
+        this.updatedAt = OffsetDateTime.now();
+    }
+
+    // 실제 행은 지우지 않고 삭제 시각을 기록해 검색에서 제외
+    public void delete() {
+        this.deletedAt = OffsetDateTime.now();
+        this.updatedAt = this.deletedAt;
+    }
 }

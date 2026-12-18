@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 public enum BranchErrorCode implements ErrorCode {
 
     BRANCH_NOT_FOUND(HttpStatus.NOT_FOUND, "지점을 찾을 수 없습니다."),
+    INVALID_BRANCH_SEARCH(HttpStatus.BAD_REQUEST, "거리 검색에는 올바른 위도와 경도가 필요합니다."),
     ADDRESS_NOT_FOUND(HttpStatus.BAD_REQUEST, "카카오 주소 검색 결과가 없습니다. 주소를 확인해 주세요."),
     KAKAO_ADDRESS_LOOKUP_FAILED(HttpStatus.BAD_GATEWAY, "카카오 주소 검색에 실패했습니다.");
 
