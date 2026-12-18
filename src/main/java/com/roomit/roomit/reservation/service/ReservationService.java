@@ -7,6 +7,9 @@ import com.roomit.roomit.reservation.exception.ReservationErrorCode;
 import com.roomit.roomit.reservation.repository.ReservationRepository;
 import com.roomit.roomit.reservation.repository.ReservationSpecs;
 import com.roomit.roomit.reservation.service.dto.ReservedTimeSlot;
+import com.roomit.roomit.space.domain.Space;
+import com.roomit.roomit.space.domain.SpaceStatus;
+import com.roomit.roomit.space.repository.SpaceDataAccess;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -31,7 +34,7 @@ public class ReservationService {
     private static final int RESERVED_TIME_WEEKS = 4;
 
     private final ReservationRepository reservationRepository;
-    // TODO: Space 코드 연결 시 SpaceDataAccess 주입
+    private final SpaceDataAccess spaceDataAccess;
 
     @Transactional
     public Reservation create(Long memberId, Long spaceId,
@@ -49,9 +52,20 @@ public class ReservationService {
             throw new BusinessException(ReservationErrorCode.PAST_RESERVATION_TIME);
         }
 
-        // TODO: Space 락 조회 (findByIdForUpdate)
-        // TODO: 방 상태 검사 -> SPACE_NOT_AVAILABLE
-        // TODO: 정원 검사 -> HEADCOUNT_EXCEEDED
+        // 공간 조회: 없거나 삭제된 공간이면 404
+        // TODO: 동시성 작업 때 락 조회(findByIdForUpdate)로 교체
+        Space space = spaceDataAccess.findByIdAndDeletedAtIsNull(spaceId)
+                .orElseThrow(() -> new BusinessException(ReservationErrorCode.SPACE_NOT_FOUND));
+
+        // 관리자가 막아 둔 방이면 거절
+        if (space.getStatus() != SpaceStatus.AVAILABLE) {
+            throw new BusinessException(ReservationErrorCode.SPACE_NOT_AVAILABLE);
+        }
+
+        // 정원보다 많은 인원이면 거절
+        if (headcount > space.getCapacity()) {
+            throw new BusinessException(ReservationErrorCode.HEADCOUNT_EXCEEDED);
+        }
 
         // 확정 예약, 아직 만료 전인 결제 대기 예약과 겹치면 거절
         if (reservationRepository.existsOverlapping(spaceId, startAt, endAt,
@@ -59,8 +73,8 @@ public class ReservationService {
             throw new BusinessException(ReservationErrorCode.RESERVATION_TIME_CONFLICT);
         }
 
-        // TODO: Space에서 가격을 읽도록 교체 (지금은 임시값)
-        long pricePerHour = 10000L;
+        // 가격: 예약 시점의 공간 가격을 예약에 복사해 둠 (나중에 공간 가격이 바뀌어도 이 예약은 그대로)
+        long pricePerHour = space.getPriceHour();
         long minutes = Duration.between(startAt, endAt).toMinutes();
         long totalPrice = pricePerHour * minutes / 60;
 
@@ -94,6 +108,37 @@ public class ReservationService {
                     default -> ReservationConfirmResult.INVALID_STATUS;
                 })
                 .orElse(ReservationConfirmResult.NOT_FOUND);
+    }
+
+    // 내 예약 취소 (사용자): 본인의 결제 대기 예약만, 이용 시작 전까지
+    @Transactional
+    public void cancelMyReservation(Long reservationId, Long memberId) {
+        findMyReservation(reservationId, memberId);   // 없거나 남의 예약이면 404
+        cancelPendingOrThrow(reservationId);
+    }
+
+    // 관리자 취소: 아무 회원의 결제 대기 예약, 이용 시작 전까지
+    @Transactional
+    public void cancelByAdmin(Long reservationId) {
+        findById(reservationId);                       // 없으면 404
+        cancelPendingOrThrow(reservationId);
+    }
+
+    // 확정 예약 취소: 결제 쪽에서 환불을 끝낸 뒤 호출
+    // 예외를 던지지 않고 결과를 돌려줌 (환불 전 기한 확인은 결제 쪽에서)
+    @Transactional
+    public ReservationCancelResult cancel(Long reservationId) {
+        int updated = reservationRepository.cancelConfirmed(reservationId,
+                ReservationStatus.CONFIRMED, ReservationStatus.CANCELED, OffsetDateTime.now());
+        if (updated == 1) {
+            return ReservationCancelResult.CANCELED;
+        }
+
+        return reservationRepository.findById(reservationId)
+                .map(reservation -> reservation.getStatus() == ReservationStatus.CANCELED
+                        ? ReservationCancelResult.ALREADY_CANCELED
+                        : ReservationCancelResult.INVALID_STATUS)
+                .orElse(ReservationCancelResult.NOT_FOUND);
     }
 
     // 공간의 예약된 시간 목록: 오늘 00:00(한국 시간)부터 4주 동안, 시간을 막고 있는 예약만
@@ -134,6 +179,31 @@ public class ReservationService {
                                                 int page, int size) {
         return reservationRepository.findAll(
                 ReservationSpecs.memberIdEq(memberId), pageable(sortType, page, size));
+    }
+
+    // 결제 대기 예약 취소 공통 처리 (사용자, 관리자)
+    // 취소가 안 되면 이유를 찾아서 예외
+    private void cancelPendingOrThrow(Long reservationId) {
+        OffsetDateTime now = OffsetDateTime.now();
+        int updated = reservationRepository.cancelPending(reservationId,
+                ReservationStatus.PENDING_PAYMENT, ReservationStatus.CANCELED, now);
+        if (updated == 1) {
+            return;
+        }
+
+        // 바뀐 게 없으면 DB에서 다시 읽어 이유 판단
+        Reservation reservation = findById(reservationId);
+        ReservationErrorCode errorCode = switch (reservation.getStatus()) {
+            case CANCELED -> ReservationErrorCode.RESERVATION_ALREADY_CANCELED;
+            case CONFIRMED -> ReservationErrorCode.RESERVATION_REFUND_REQUIRED;
+            case EXPIRED -> ReservationErrorCode.RESERVATION_EXPIRED;
+            // 결제 대기인데 안 바뀜 = 결제 시간이 지났거나, 이용 시작 시간이 지남
+            case PENDING_PAYMENT -> !reservation.getExpiresAt().isAfter(now)
+                    ? ReservationErrorCode.RESERVATION_EXPIRED
+                    : ReservationErrorCode.CANCEL_PERIOD_PASSED;
+            default -> ReservationErrorCode.INVALID_RESERVATION_STATUS;
+        };
+        throw new BusinessException(errorCode);
     }
 
     private Pageable pageable(ReservationSortType sortType, int page, int size) {

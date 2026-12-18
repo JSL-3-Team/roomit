@@ -76,4 +76,36 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
                          @Param("pending") ReservationStatus pending,
                          @Param("confirmed") ReservationStatus confirmed,
                          @Param("now") OffsetDateTime now);
+
+    // 결제 대기 예약 취소 (사용자, 관리자용)
+    // 조건: 결제 대기 + 결제 시간 만료 전 + 이용 시작 전
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update Reservation r
+            set r.status = :canceled,
+                r.canceledAt = :now
+            where r.id = :id
+              and r.status = :pending
+              and r.expiresAt > :now
+              and r.startAt > :now
+            """)
+    int cancelPending(@Param("id") Long id,
+                      @Param("pending") ReservationStatus pending,
+                      @Param("canceled") ReservationStatus canceled,
+                      @Param("now") OffsetDateTime now);
+
+    // 확정 예약 취소 (결제 쪽에서 환불 완료 후 호출)
+    // 조건: 확정 상태 (환불이 이미 끝났으므로 시간 조건 없음)
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update Reservation r
+            set r.status = :canceled,
+                r.canceledAt = :now
+            where r.id = :id
+              and r.status = :confirmed
+            """)
+    int cancelConfirmed(@Param("id") Long id,
+                        @Param("confirmed") ReservationStatus confirmed,
+                        @Param("canceled") ReservationStatus canceled,
+                        @Param("now") OffsetDateTime now);
 }
