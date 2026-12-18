@@ -1,13 +1,18 @@
 package com.roomit.roomit.member.service;
 
 import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.global.pagination.Pagination;
 import com.roomit.roomit.member.domain.Member;
 import com.roomit.roomit.member.domain.MemberState;
+import com.roomit.roomit.member.controller.dto.MemberSearchField;
 import com.roomit.roomit.member.exception.MemberErrorCode;
 import com.roomit.roomit.member.repository.MemberRepository;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +26,7 @@ import java.util.Optional;
 public class MemberService {
 
     private static final int MAX_PASSWORD_BYTES = 72;
+    private static final Sort LATEST_SIGNUP_FIRST = Sort.by(Sort.Direction.DESC, "createdAt", "id");
 
     private final MemberRepository memberRepository;
     private final PasswordEncoder passwordEncoder;
@@ -41,6 +47,41 @@ public class MemberService {
 
     public Member getActiveMember(long memberId) {
         return requireActive(memberRepository.findById(memberId));
+    }
+
+    public Page<Member> searchMembers(String keyword, MemberSearchField field, MemberState state, int page, int size) {
+        Pageable pageable = Pagination.pageable(page, size, LATEST_SIGNUP_FIRST);
+        boolean hasKeyword = keyword != null && !keyword.isBlank();
+        if (!hasKeyword) {
+            return state == null ? memberRepository.findAll(pageable) : memberRepository.findByState(state, pageable);
+        }
+        String searchTerm = keyword.strip();
+        if (field == null) {
+            return state == null
+                    ? memberRepository.findByNameContainingIgnoreCaseOrEmailContainingIgnoreCaseOrPhoneNumberContainingIgnoreCase(
+                            searchTerm, searchTerm, searchTerm, pageable)
+                    : memberRepository.searchByStateAndKeyword(state, searchTerm, pageable);
+        }
+        return searchByField(searchTerm, field, state, pageable);
+    }
+
+    private Page<Member> searchByField(String keyword, MemberSearchField field, MemberState state, Pageable pageable) {
+        return switch (field) {
+            case NAME -> state == null
+                    ? memberRepository.findByNameContainingIgnoreCase(keyword, pageable)
+                    : memberRepository.findByStateAndNameContainingIgnoreCase(state, keyword, pageable);
+            case EMAIL -> state == null
+                    ? memberRepository.findByEmailContainingIgnoreCase(keyword, pageable)
+                    : memberRepository.findByStateAndEmailContainingIgnoreCase(state, keyword, pageable);
+            case PHONE_NUMBER -> state == null
+                    ? memberRepository.findByPhoneNumberContainingIgnoreCase(keyword, pageable)
+                    : memberRepository.findByStateAndPhoneNumberContainingIgnoreCase(state, keyword, pageable);
+        };
+    }
+
+    public Member getMemberById(long memberId) {
+        return memberRepository.findById(memberId)
+                .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
     }
 
     @Transactional
