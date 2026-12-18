@@ -89,7 +89,12 @@ public class ReservationService {
         return reservationRepository.expireOverdue(
                 ReservationStatus.PENDING_PAYMENT, ReservationStatus.EXPIRED, OffsetDateTime.now());
     }
-
+    // 이용 시간이 끝난 확정 예약을 COMPLETED로 변경 (스케줄러가 10분마다 호출)
+    @Transactional
+    public int completeFinishedReservations() {
+        return reservationRepository.completeFinished(
+                ReservationStatus.CONFIRMED, ReservationStatus.COMPLETED, OffsetDateTime.now());
+    }
     // 예약 확정: 결제 완료(DONE) 후 결제 쪽에서 호출
     // 예외를 던지지 않고 결과를 돌려줌 -> 결제 쪽은 isSuccess()가 false면 환불
     @Transactional
