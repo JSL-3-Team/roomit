@@ -15,4 +15,5 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
         Optional<Payment>findByReservationIdAndStatusIn(Long reservationId, List<PaymentStatus> statuses);
 
     List<Payment> findAllByStatusAndExpiredAtBefore(PaymentStatus status, OffsetDateTime expiredAtBefore);
+    List<Payment> findAllByMemberIdOrderByCreatedAtDesc(Long memberId);
 }

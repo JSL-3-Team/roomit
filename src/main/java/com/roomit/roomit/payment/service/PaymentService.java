@@ -4,10 +4,7 @@ package com.roomit.roomit.payment.service;
 import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.payment.client.TossPaymentsClient;
 import com.roomit.roomit.payment.client.dto.TossConfirmResponse;
-import com.roomit.roomit.payment.controller.dto.PaymentConfirmRequest;
-import com.roomit.roomit.payment.controller.dto.PaymentFailRequest;
-import com.roomit.roomit.payment.controller.dto.PaymentPrepareRequest;
-import com.roomit.roomit.payment.controller.dto.PaymentPrepareResponse;
+import com.roomit.roomit.payment.controller.dto.*;
 import com.roomit.roomit.payment.domain.Payment;
 import com.roomit.roomit.payment.domain.PaymentHistory;
 import com.roomit.roomit.payment.domain.PaymentStatus;
@@ -23,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -169,5 +167,18 @@ public class PaymentService {
         return overduePayments.size();
 
     }
+
+    public List<PaymentResponse> findMyPayments(Long memberId) {
+        List<Payment> payments = paymentRepository.findAllByMemberIdOrderByCreatedAtDesc(memberId);
+
+        List<PaymentResponse> responses = new ArrayList<>();
+
+        for (Payment payment : payments) {
+            responses.add(PaymentResponse.from(payment));
+        }
+
+        return responses;
+    }
+
 
 }
