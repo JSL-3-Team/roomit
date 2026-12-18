@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -39,18 +40,57 @@ public class MemberService {
     }
 
     public Member getActiveMember(long memberId) {
-        return memberRepository.findById(memberId)
+        return requireActive(memberRepository.findById(memberId));
+    }
+
+    @Transactional
+    public Member updateProfile(long memberId, String currentPassword, String name, String phoneNumber,
+                                String newPassword) {
+        Member member = requireActive(memberRepository.findByIdForUpdate(memberId));
+        requireCurrentPassword(member, currentPassword);
+        if (newPassword != null) {
+            requireValidNewPassword(newPassword);
+            if (newPassword.equals(currentPassword)) {
+                throw new BusinessException(MemberErrorCode.NEW_PASSWORD_SAME_AS_CURRENT);
+            }
+            member.changePassword(passwordEncoder.encode(newPassword));
+        }
+        member.updateProfile(name, phoneNumber);
+        return member;
+    }
+
+    @Transactional
+    public void withdraw(long memberId, String currentPassword) {
+        Member member = requireActive(memberRepository.findByIdForUpdate(memberId));
+        requireCurrentPassword(member, currentPassword);
+        member.withdraw();
+    }
+
+    private void requireCurrentPassword(Member member, String currentPassword) {
+        if (currentPassword == null || currentPassword.isBlank()
+                || currentPassword.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES
+                || !passwordEncoder.matches(currentPassword, member.getPassword())) {
+            throw new BusinessException(MemberErrorCode.CURRENT_PASSWORD_MISMATCH);
+        }
+    }
+
+    private static Member requireActive(Optional<Member> candidate) {
+        return candidate
                 .filter(member -> member.getState() == MemberState.ACTIVE)
                 .orElseThrow(() -> new BusinessException(MemberErrorCode.AUTHENTICATION_REQUIRED));
     }
 
-    @Transactional
-    public Member signup(String email, String name, String password, String phoneNumber, String verificationToken) {
+    private static void requireValidNewPassword(String password) {
         if (password == null || password.isBlank() || password.length() < 8
                 || password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES
                 || !password.matches("(?s).*\\p{Punct}.*")) {
             throw new BusinessException(MemberErrorCode.INVALID_PASSWORD);
         }
+    }
+
+    @Transactional
+    public Member signup(String email, String name, String password, String phoneNumber, String verificationToken) {
+        requireValidNewPassword(password);
         if (memberRepository.existsByEmail(email)) {
             throw new BusinessException(MemberErrorCode.EMAIL_ALREADY_EXISTS);
         }

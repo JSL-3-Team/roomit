@@ -37,10 +37,8 @@ public class SecurityConfig {
         var branchAdmin = paths.matcher("/api/branch-admin/**");
         // 일반 회원 API는 /api/user/** 아래에 둔다. 역할 계층에 따라 세 역할 모두 접근할 수 있다.
         var user = paths.matcher("/api/user/**");
-        // 경로를 유지하면서 로그인만 요구하는 API는 /api/member/me처럼 authenticated()를 적용한다.
-        var memberProfile = paths.matcher("/api/member/me");
         // 기존 접두사 밖에 보호할 API를 추가하면 권한 규칙과 이 목록에 모두 등록해야 JWT를 읽는다.
-        var protectedPaths = new OrRequestMatcher(admin, branchAdmin, user, memberProfile);
+        var protectedPaths = new OrRequestMatcher(admin, branchAdmin, user);
         DefaultBearerTokenResolver bearerTokens = new DefaultBearerTokenResolver();
         return http
                 // Authorization 헤더로 JWT를 전달하는 방식을 전제로 한다.
@@ -54,7 +52,6 @@ public class SecurityConfig {
                         .requestMatchers(admin).hasRole("ADMIN")
                         .requestMatchers(branchAdmin).hasRole("BRANCH_ADMIN")
                         .requestMatchers(user).hasRole("USER")
-                        .requestMatchers(memberProfile).authenticated()
                         // 등록된 규칙에 해당하지 않는 요청은 공개한다.
                         .anyRequest().permitAll())
                 .oauth2ResourceServer(resourceServer -> resourceServer

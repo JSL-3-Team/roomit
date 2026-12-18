@@ -1,5 +1,7 @@
 package com.roomit.roomit.global.security;
 
+import com.roomit.roomit.member.domain.MemberState;
+import com.roomit.roomit.member.repository.MemberRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -49,7 +51,7 @@ public class JwtConfig {
     }
 
     @Bean
-    JwtDecoder jwtDecoder(SecretKey jwtSigningKey, AccessTokenDenylist denylist) {
+    JwtDecoder jwtDecoder(SecretKey jwtSigningKey, AccessTokenDenylist denylist, MemberRepository memberRepository) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(jwtSigningKey)
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
@@ -60,8 +62,14 @@ public class JwtConfig {
                 new JwtClaimValidator<String>(JwtClaimNames.SUB, JwtConfig::isMemberId));
         decoder.setJwtValidator(jwt -> {
             OAuth2TokenValidatorResult result = validators.validate(jwt);
-            if (!result.hasErrors() && denylist.isRevoked(jwt.getId())) {
+            if (result.hasErrors()) {
+                return result;
+            }
+            if (denylist.isRevoked(jwt.getId())) {
                 return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "Access token revoked", null));
+            }
+            if (!memberRepository.existsByIdAndState(Long.parseLong(jwt.getSubject()), MemberState.ACTIVE)) {
+                return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "Member account inactive", null));
             }
             return result;
         });

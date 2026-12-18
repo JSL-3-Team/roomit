@@ -4,6 +4,8 @@ import com.roomit.roomit.global.security.AccessTokenDenylist;
 import com.roomit.roomit.global.security.JwtConfig;
 import com.roomit.roomit.global.security.JwtTokenService;
 import com.roomit.roomit.member.domain.MemberRole;
+import com.roomit.roomit.member.domain.MemberState;
+import com.roomit.roomit.member.repository.MemberRepository;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -24,6 +27,9 @@ class SecurityConfigTests {
 
     @MockitoBean
     private AccessTokenDenylist denylist;
+
+    @MockitoBean
+    private MemberRepository memberRepository;
 
     @Autowired
     private MockMvc mockMvc;
@@ -39,6 +45,7 @@ class SecurityConfigTests {
     })
     void authorizesMatchingAndInheritedRoles(MemberRole requiredRole, String path) throws Exception {
         mockMvc.perform(get(path)).andExpect(status().isUnauthorized());
+        when(memberRepository.existsByIdAndState(42L, MemberState.ACTIVE)).thenReturn(true);
 
         for (MemberRole callerRole : MemberRole.values()) {
             String token = jwtTokenService.issueAccessToken(42L, callerRole.name()).getTokenValue();
