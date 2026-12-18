@@ -101,7 +101,7 @@ CREATE TABLE reservation (
                              CONSTRAINT ck_reservation_time CHECK (end_at > start_at),
                              CONSTRAINT ck_reservation_headcount CHECK (headcount >= 1),
                              CONSTRAINT ck_reservation_price CHECK (price_per_hour > 0 AND total_price > 0),
-                             CONSTRAINT ck_reservation_status CHECK (status IN ('PENDING_PAYMENT','CONFIRMED','COMPLETED','CANCELED','EXPIRED','NO_SHOW')),
+                             CONSTRAINT ck_reservation_status CHECK (status IN ('PENDING_PAYMENT','CONFIRMED','COMPLETED','CANCELED','EXPIRED')),
                              CONSTRAINT ck_reservation_expires CHECK (status <> 'PENDING_PAYMENT' OR expires_at IS NOT NULL)
 );
 CREATE TABLE review (
