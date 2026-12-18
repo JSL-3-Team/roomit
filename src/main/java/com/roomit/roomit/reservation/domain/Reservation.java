@@ -57,6 +57,10 @@ public class Reservation {
     @Column(name = "total_price", nullable = false)
     private long totalPrice;
 
+    // 취소된 시각 (취소 안 됐으면 null)
+    @Column(name = "canceled_at")
+    private OffsetDateTime canceledAt;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;

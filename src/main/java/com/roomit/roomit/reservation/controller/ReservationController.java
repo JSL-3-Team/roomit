@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "예약", description = "예약 생성 및 내 예약 조회 API")
+@Tag(name = "예약", description = "예약 생성, 조회, 취소 API")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/reservations")
@@ -79,6 +79,19 @@ public class ReservationController {
 
         return new ApiResponse<>(HttpStatus.OK, "조회에 성공했습니다.",
                 ReservationResponse.from(reservationService.findMyReservation(id, currentMemberId(jwt))));
+    }
+
+    @Operation(summary = "내 예약 취소",
+            description = "본인의 결제 대기 예약만, 이용 시작 전까지 취소 가능. "
+                    + "결제가 완료된 예약은 결제 취소(환불)로 진행해야 함",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @PostMapping("/{id}/cancel")
+    public ApiResponse<Void> cancel(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable("id") Long id) {
+
+        reservationService.cancelMyReservation(id, currentMemberId(jwt));
+        return new ApiResponse<>(HttpStatus.OK, "예약이 취소되었습니다.", null);
     }
 
     // 토큰에서 로그인한 회원 번호 꺼내기 (MemberController.me()와 같은 방식)
