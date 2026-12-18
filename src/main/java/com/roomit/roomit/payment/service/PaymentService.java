@@ -98,6 +98,10 @@ public class PaymentService {
             throw new BusinessException(PaymentErrorCode.PAYMENT_AMOUNT_MISMATCH);
         }
 
+        if (!payment.getExpiredAt().isAfter(OffsetDateTime.now())) {
+            throw new BusinessException(PaymentErrorCode.RESERVATION_NOT_PAYABLE);
+        }
+
         // ③ 승인 시작 (startApproval)
         payment.startApproval();
         // ④ 토스 승인 요청
@@ -153,7 +157,6 @@ public class PaymentService {
     public int expireOverduePayments() {
         List<Payment> overduePayments = paymentRepository
                 .findAllByStatusAndExpiredAtBefore(PaymentStatus.READY, OffsetDateTime.now());
-
         for (Payment payment : overduePayments) {
             payment.expire();
 
