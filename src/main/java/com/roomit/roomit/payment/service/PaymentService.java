@@ -154,6 +154,10 @@ public class PaymentService {
         Payment payment = paymentRepository.findByOrderId(request.orderId())
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
         payment.validateOwner(memberId);
+        // 승인 중이면 막기: 토스에서 돈이 나갔을 수도 있어서 실패로 바꾸면 안 됨
+        if (payment.getStatus() == PaymentStatus.IN_PROGRESS) {
+            throw new BusinessException(PaymentErrorCode.ALREADY_PROCESSING);
+        }
         // ② 바뀌기 전 상태 기억해 두기
 
         PaymentStatus beforeStatus = payment.getStatus();  
