@@ -3,18 +3,24 @@ package com.roomit.roomit.payment.service;
 
 import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.payment.client.TossPaymentsClient;
+import com.roomit.roomit.payment.client.dto.TossCancelResponse;
 import com.roomit.roomit.payment.client.dto.TossConfirmResponse;
 import com.roomit.roomit.payment.controller.dto.*;
 import com.roomit.roomit.payment.domain.Payment;
+import com.roomit.roomit.payment.domain.PaymentCancel;
 import com.roomit.roomit.payment.domain.PaymentHistory;
 import com.roomit.roomit.payment.domain.PaymentStatus;
 import com.roomit.roomit.payment.exception.PaymentErrorCode;
+import com.roomit.roomit.payment.repository.PaymentCancelRepository;
 import com.roomit.roomit.payment.repository.PaymentHistoryRepository;
 import com.roomit.roomit.payment.repository.PaymentRepository;
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
+import com.roomit.roomit.reservation.exception.ReservationErrorCode;
+import com.roomit.roomit.reservation.service.ReservationCancelResult;
 import com.roomit.roomit.reservation.service.ReservationService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
@@ -25,10 +31,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class PaymentService {
+
+
 
     private static final List<PaymentStatus> ACTIVE_STATUSES= List.of(
             PaymentStatus.READY,
@@ -40,11 +49,11 @@ public class PaymentService {
 
     private final PaymentRepository paymentRepository;
     private final PaymentHistoryRepository paymentHistoryRepository;
+    private final PaymentCancelRepository paymentCancelRepository;
     private final TossPaymentsClient tossPaymentsClient;
     private final JsonMapper jsonMapper;
 
     private final ReservationService reservationService;
-
 
     @Transactional
     public PaymentPrepareResponse prepare(Long memberId, PaymentPrepareRequest request) {
@@ -152,6 +161,58 @@ public class PaymentService {
                 new PaymentHistory(payment.getId(), beforeStatus, PaymentStatus.FAILED, "PAYMENT_FAILED", request.message());
         paymentHistoryRepository.save(failedHistory);
     }
+
+    @Transactional
+    public void cancel(Long memberId, PaymentCancelRequest request) {
+        // 1 결제 찾기
+        Payment payment = paymentRepository.findByOrderId(request.orderId())
+                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+        // 2 내 결제인지 확인
+        if(!payment.getMemberId().equals(memberId)) {
+            throw new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND);
+        }
+        // 3 이용 시작 전인지 확인
+        Reservation reservation = reservationService.findById(payment.getReservationId());
+        if(reservation.getStartAt().isBefore(OffsetDateTime.now())) {
+            throw new BusinessException(ReservationErrorCode.CANCEL_PERIOD_PASSED);
+        }
+        // 4 환불 시작 (DONE -> CANCEL_IN_PROGRESS)
+        payment.startCancel();
+
+        // 5 토스에 환불 요청
+        String response = tossPaymentsClient.cancel(payment.getPaymentKey(), request.cancelReason());
+
+        // 6 토스의 답에서 환불 정보 꺼내기
+        TossCancelResponse toss = jsonMapper.readValue(response, TossCancelResponse.class);
+        TossCancelResponse.Cancel tossCancel = toss.cancels().get(0);
+
+        // 7 환불 완료 및 저장
+        payment.cancel();
+        PaymentCancel paymentCancel = new PaymentCancel(payment.getId(),tossCancel.transactionKey(),
+                tossCancel.cancelAmount(),
+                request.cancelReason(), tossCancel.canceledAt(),
+                response);
+        paymentCancelRepository.save(paymentCancel);
+
+        // 8 이력 저장
+        PaymentHistory cancelStartedHistory = new PaymentHistory(payment.getId(),
+                PaymentStatus.DONE, PaymentStatus.CANCEL_IN_PROGRESS, "PAYMENT_CANCEL_STARTED",
+                null);
+        paymentHistoryRepository.save(cancelStartedHistory);
+
+        PaymentHistory canceledHistory = new PaymentHistory(payment.getId(),
+                    PaymentStatus.CANCEL_IN_PROGRESS, PaymentStatus.CANCELED, "PAYMENT_CANCELED", request.cancelReason());
+        paymentHistoryRepository.save(canceledHistory);
+        // 9 예약 취소
+        ReservationCancelResult result = reservationService.cancel(payment.getReservationId());
+        if (!result.isSuccess()) {
+            log.error("환불은 됐지만 예약 취소 실패: reservationId={}, result= {}",
+                    payment.getReservationId(), result);
+        }
+
+    }
+
+
 
     @Transactional
     public int expireOverduePayments() {

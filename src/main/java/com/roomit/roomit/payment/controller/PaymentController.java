@@ -3,7 +3,9 @@ package com.roomit.roomit.payment.controller;
 import com.roomit.roomit.global.response.ApiResponse;
 import com.roomit.roomit.payment.controller.dto.*;
 import com.roomit.roomit.payment.service.PaymentService;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -14,6 +16,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+
+@Tag(name = "결제", description = "결제 준비, 승인, 실패 처리, 취소 및 내역 조회 API")
 @RestController
 @RequestMapping("/api/user/payments")
 @RequiredArgsConstructor
@@ -21,6 +25,7 @@ import java.util.List;
 public class PaymentController {
     private final PaymentService paymentService;
 
+    @Operation(summary = "내 결제 내역 조회")
     @GetMapping
     public ResponseEntity<ApiResponse<List<PaymentResponse>>> findMyPayments(
             @AuthenticationPrincipal Jwt jwt) {
@@ -35,6 +40,7 @@ public class PaymentController {
     }
 
 
+    @Operation(summary = "결제 준비")
     @PostMapping("/prepare")
     public ResponseEntity<ApiResponse<PaymentPrepareResponse>> prepare(
             @AuthenticationPrincipal Jwt jwt,
@@ -45,6 +51,7 @@ public class PaymentController {
                 .body(new ApiResponse<>(HttpStatus.CREATED, "결제 준비에 성공했습니다.", data));
     }
 
+    @Operation(summary = "결제 승인")
     @PostMapping("/confirm")
     public ResponseEntity<ApiResponse<Void>> confirm(@Valid @RequestBody PaymentConfirmRequest request){
         paymentService.confirm(request);
@@ -53,11 +60,25 @@ public class PaymentController {
     }
 
 
+    @Operation(summary = "결제 실패 처리")
     @PostMapping("/fail")
     public ResponseEntity<ApiResponse<Void>> fail(@Valid @RequestBody PaymentFailRequest request){
         paymentService.fail(request);
         return ResponseEntity.status(HttpStatus.OK).body(
                 new ApiResponse<>(HttpStatus.OK, "결제 실패 처리가 완료되었습니다.", null));
+    }
+
+    @Operation(summary = "결제 취소", description = "이용 시작 전인 본인의 결제를 전액 환불하고 예약을 취소합니다.")
+    @PostMapping("/cancel")
+    public ResponseEntity<ApiResponse<Void>> cancel(@AuthenticationPrincipal Jwt jwt,
+                                                    @Valid @RequestBody PaymentCancelRequest request) {
+        // ① 회원 번호 꺼내기
+        Long memberId = Long.parseLong(jwt.getSubject());
+        // ② 서비스에 환불 맡기기
+        paymentService.cancel(memberId, request);
+        // ③ 성공 응답
+        return ResponseEntity.status(HttpStatus.OK).body(
+        new ApiResponse<>(HttpStatus.OK, "결제 취소에 성공했습니다.", null));
     }
 
 }
