@@ -4,6 +4,7 @@ import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.global.response.ApiResponse;
 import com.roomit.roomit.payment.controller.dto.*;
 import com.roomit.roomit.payment.exception.PaymentErrorCode;
+import com.roomit.roomit.payment.lock.PaymentLockManager;
 import com.roomit.roomit.payment.service.PaymentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -16,6 +17,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Duration;
 import java.util.List;
 
 
@@ -26,6 +28,7 @@ import java.util.List;
 @SecurityRequirement(name = "bearerAuth")
 public class PaymentController {
     private final PaymentService paymentService;
+    private final PaymentLockManager paymentLockManager;
 
     @Operation(summary = "내 결제 내역 조회")
     @GetMapping
@@ -48,9 +51,18 @@ public class PaymentController {
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody PaymentPrepareRequest request) {
         Long memberId = Long.parseLong(jwt.getSubject());
-        PaymentPrepareResponse data = paymentService.prepare(memberId, request);
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(new ApiResponse<>(HttpStatus.CREATED, "결제 준비에 성공했습니다.", data));
+        String lockKey = "payment:prepare:lock:" + request.reservationId();
+        String token = paymentLockManager.tryLock(lockKey, Duration.ofSeconds(10));
+        if (token == null) {
+            throw new BusinessException(PaymentErrorCode.ALREADY_PROCESSING);
+        }
+        try {
+            PaymentPrepareResponse data = paymentService.prepare(memberId, request);
+            return ResponseEntity.status(HttpStatus.CREATED)
+                    .body(new ApiResponse<>(HttpStatus.CREATED, "결제 준비에 성공했습니다.", data));
+        } finally {
+            paymentLockManager.unlock(lockKey, token);
+        }
     }
 
     @Operation(summary = "결제 승인")
