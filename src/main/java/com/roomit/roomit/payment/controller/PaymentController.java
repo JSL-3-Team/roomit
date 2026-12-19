@@ -70,12 +70,21 @@ public class PaymentController {
     public ResponseEntity<ApiResponse<Void>> confirm(@AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody PaymentConfirmRequest request){
         Long memberId = Long.parseLong(jwt.getSubject());
-        boolean confirmed = paymentService.confirm(memberId, request);
-        if (!confirmed) {
-            throw new BusinessException(PaymentErrorCode.PAYMENT_AUTO_REFUNDED);
+        String lockKey = "payment:confirm:lock:" + request.orderId();
+        String token = paymentLockManager.tryLock(lockKey, Duration.ofSeconds(60));
+        if (token == null) {
+            throw new BusinessException(PaymentErrorCode.ALREADY_PROCESSING);
         }
-        return ResponseEntity.status(HttpStatus.OK).body(
-                new ApiResponse<>(HttpStatus.OK, "결제 승인에 성공했습니다.", null));
+        try {
+            boolean confirmed = paymentService.confirm(memberId, request);
+            if (!confirmed) {
+                throw new BusinessException(PaymentErrorCode.PAYMENT_AUTO_REFUNDED);
+            }
+            return ResponseEntity.status(HttpStatus.OK).body(
+                    new ApiResponse<>(HttpStatus.OK, "결제 승인에 성공했습니다.", null));
+        } finally {
+            paymentLockManager.unlock(lockKey, token);
+        }
     }
 
 
@@ -95,11 +104,21 @@ public class PaymentController {
                                                     @Valid @RequestBody PaymentCancelRequest request) {
         // ① 회원 번호 꺼내기
         Long memberId = Long.parseLong(jwt.getSubject());
-        // ② 서비스에 환불 맡기기
-        paymentService.cancel(memberId, request);
-        // ③ 성공 응답
-        return ResponseEntity.status(HttpStatus.OK).body(
-        new ApiResponse<>(HttpStatus.OK, "결제 취소에 성공했습니다.", null));
+        // 2 락 집기
+        String lockKey = "payment:cancel:lock:" + request.orderId();
+        String token = paymentLockManager.tryLock(lockKey, Duration.ofSeconds(60));
+        if (token == null) {
+            throw new BusinessException(PaymentErrorCode.ALREADY_PROCESSING);
+        }
+        try {
+            // 3 서비스에 환불 맡기기
+            paymentService.cancel(memberId, request);
+            // 4 성공 응답
+            return ResponseEntity.status(HttpStatus.OK).body(
+                    new ApiResponse<>(HttpStatus.OK, "결제 취소에 성공했습니다.", null));
+        } finally {
+            paymentLockManager.unlock(lockKey, token);
+        }
     }
 
 }
