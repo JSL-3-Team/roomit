@@ -3,25 +3,26 @@ package com.roomit.roomit.payment.service;
 
 import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.payment.client.TossPaymentsClient;
+import com.roomit.roomit.payment.client.TossRejectedException;
 import com.roomit.roomit.payment.client.dto.TossCancelResponse;
 import com.roomit.roomit.payment.client.dto.TossConfirmResponse;
 import com.roomit.roomit.payment.controller.dto.*;
 import com.roomit.roomit.payment.domain.Payment;
-import com.roomit.roomit.payment.domain.PaymentCancel;
 import com.roomit.roomit.payment.domain.PaymentHistory;
 import com.roomit.roomit.payment.domain.PaymentStatus;
 import com.roomit.roomit.payment.exception.PaymentErrorCode;
+import com.roomit.roomit.payment.exception.TossConfirmErrorCode;
 import com.roomit.roomit.payment.repository.PaymentCancelRepository;
 import com.roomit.roomit.payment.repository.PaymentHistoryRepository;
 import com.roomit.roomit.payment.repository.PaymentRepository;
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.service.ReservationCancelResult;
-import com.roomit.roomit.reservation.service.ReservationConfirmResult;
 import com.roomit.roomit.reservation.service.ReservationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -54,6 +55,7 @@ public class PaymentService {
     private final JsonMapper jsonMapper;
 
     private final ReservationService reservationService;
+    private final PaymentTransactionService paymentTransactionService;
 
     @Transactional
     public PaymentPrepareResponse prepare(Long memberId, PaymentPrepareRequest request) {
@@ -93,68 +95,33 @@ public class PaymentService {
 
         return PaymentPrepareResponse.from(payment);
     }
-
-    @Transactional
+    // 토스 호출은 트랜잭션 밖에서, 저장은 PaymentTransactionService에서
+    @Transactional(propagation = Propagation.SUPPORTS)
     public boolean confirm(Long memberId, PaymentConfirmRequest request) {
-        // ① 결제 찾기
+        // ① 승인 시작 저장 (IN_PROGRESS)
+        paymentTransactionService.startConfirm(memberId, request);
 
-        Payment payment = paymentRepository.findByOrderId(request.orderId())
-                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
-        payment.validateOwner(memberId);
-
-        // ② 금액 비교
-
-        if(!request.amount().equals(payment.getAmount())) {
-            throw new BusinessException(PaymentErrorCode.PAYMENT_AMOUNT_MISMATCH);
+        // ② 토스 승인 요청
+        String response;
+        try {
+            response = tossPaymentsClient.confirm(request.paymentKey(), request.orderId(), request.amount());
+        } catch (TossRejectedException e) {
+            // 거절: FAILED로 저장하고 이유 알려 주기
+            paymentTransactionService.failConfirm(request.orderId(), e.getCode(), e.getMessage());
+            throw new BusinessException(new TossConfirmErrorCode(e.getMessage()));
         }
 
-        if (!payment.getExpiredAt().isAfter(OffsetDateTime.now())) {
-            throw new BusinessException(PaymentErrorCode.RESERVATION_NOT_PAYABLE);
-        }
-
-        // ③ 승인 시작 (startApproval)
-        payment.startApproval();
-        // ④ 토스 승인 요청
-        String response = tossPaymentsClient.confirm(
-                request.paymentKey(),
-                payment.getOrderId(),
-                payment.getAmount()
-        );
-        // ⑤ 승인 완료 (approve) + 이력
+        // ③ 승인 완료 저장 (DONE + 예약 확정)
         TossConfirmResponse toss = jsonMapper.readValue(response, TossConfirmResponse.class);
+        boolean confirmed = paymentTransactionService.completeConfirm(request, toss, response);
 
-        String easyPayProvider = (toss.easyPay() != null) ? toss.easyPay().provider() : null;
-
-        payment.approve(
-                request.paymentKey(),
-                toss.method(),
-                easyPayProvider,
-                toss.approvedAt(),
-                response
-        );
-
-        PaymentHistory startedHistory =
-                new PaymentHistory(payment.getId(), PaymentStatus.READY, PaymentStatus.IN_PROGRESS, "PAYMENT_APPROVAL_STARTED", null);
-        paymentHistoryRepository.save(startedHistory);
-
-        PaymentHistory approvedHistory =
-                new PaymentHistory(payment.getId(), PaymentStatus.IN_PROGRESS, PaymentStatus.DONE, "PAYMENT_APPROVAL_APPROVED", null);
-        paymentHistoryRepository.save(approvedHistory);
-
-        // ⑥ 예약 확정, 실패하면 자동 환불
-        ReservationConfirmResult result = reservationService.confirm(payment.getReservationId());
-        if(!result.isSuccess()) {
-            log.warn("예약 확정 실패로 자동 환불: reservationId={}, result = {}",
-                    payment.getReservationId(), result);
-            Payment approvedPayment = paymentRepository.findByOrderId(request.orderId())
-                    .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
-
-            refund(approvedPayment, "예약 확정 실패로 인한 자동 환불");
-            return false;
+        // ④ 예약 확정에 실패했으면 자동 환불
+        if (!confirmed) {
+            refund(request.orderId(), "예약 확정 실패로 인한 자동 환불");
         }
-
-        return true;
+        return confirmed;
     }
+
     @Transactional
     public void fail(Long memberId, PaymentFailRequest request) {
         // ① 결제 찾기
@@ -190,7 +157,7 @@ public class PaymentService {
         }
 
 
-        refund(payment, request.cancelReason());
+        refund(request.orderId(), request.cancelReason());
         // 9 예약 취소
         ReservationCancelResult result = reservationService.cancel(payment.getReservationId());
         if (!result.isSuccess()) {
@@ -199,35 +166,16 @@ public class PaymentService {
         }
 
     }
+    private void refund(String orderId, String cancelReason) {
+        // 1 환불 시작 저장
+        String paymentKey = paymentTransactionService.startCancel(orderId);
 
-    private void refund(Payment payment, String cancelReason) {
-        // 4 환불 시작 (DONE -> CANCEL_IN_PROGRESS)
-        payment.startCancel();
-
-        // 5 토스에 환불 요청
-        String response = tossPaymentsClient.cancel(payment.getPaymentKey(), cancelReason);
-
-        // 6 토스의 답에서 환불 정보 꺼내기
+        // 2 토스에 환불 요청
+        String response = tossPaymentsClient.cancel(paymentKey, cancelReason);
         TossCancelResponse toss = jsonMapper.readValue(response, TossCancelResponse.class);
-        TossCancelResponse.Cancel tossCancel = toss.cancels().get(0);
 
-        // 7 환불 완료 및 저장
-        payment.cancel();
-        PaymentCancel paymentCancel = new PaymentCancel(payment.getId(),tossCancel.transactionKey(),
-                tossCancel.cancelAmount(),
-                cancelReason, tossCancel.canceledAt(),
-                response);
-        paymentCancelRepository.save(paymentCancel);
-
-        // 8 이력 저장
-        PaymentHistory cancelStartedHistory = new PaymentHistory(payment.getId(),
-                PaymentStatus.DONE, PaymentStatus.CANCEL_IN_PROGRESS, "PAYMENT_CANCEL_STARTED",
-                null);
-        paymentHistoryRepository.save(cancelStartedHistory);
-
-        PaymentHistory canceledHistory = new PaymentHistory(payment.getId(),
-                PaymentStatus.CANCEL_IN_PROGRESS, PaymentStatus.CANCELED, "PAYMENT_CANCELED", cancelReason);
-        paymentHistoryRepository.save(canceledHistory);
+        // 3 환불 완료 저장
+        paymentTransactionService.completeCancel(orderId, toss.cancels().get(0), cancelReason, response);
     }
 
 
