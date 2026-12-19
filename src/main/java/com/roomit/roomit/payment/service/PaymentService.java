@@ -96,11 +96,12 @@ public class PaymentService {
     }
 
     @Transactional
-    public boolean confirm(PaymentConfirmRequest request) {
+    public boolean confirm(Long memberId, PaymentConfirmRequest request) {
         // ① 결제 찾기
 
         Payment payment = paymentRepository.findByOrderId(request.orderId())
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+        payment.validateOwner(memberId);
 
         // ② 금액 비교
 
@@ -156,10 +157,11 @@ public class PaymentService {
         return true;
     }
     @Transactional
-    public void fail(PaymentFailRequest request) {
+    public void fail(Long memberId, PaymentFailRequest request) {
         // ① 결제 찾기
         Payment payment = paymentRepository.findByOrderId(request.orderId())
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+        payment.validateOwner(memberId);
         // ② 바뀌기 전 상태 기억해 두기
 
         PaymentStatus beforeStatus = payment.getStatus();  
@@ -180,9 +182,7 @@ public class PaymentService {
         Payment payment = paymentRepository.findByOrderId(request.orderId())
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
         // 2 내 결제인지 확인
-        if(!payment.getMemberId().equals(memberId)) {
-            throw new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND);
-        }
+        payment.validateOwner(memberId);
         // 3 이용 시작 전인지 확인
         Reservation reservation = reservationService.findById(payment.getReservationId());
         if(reservation.getStartAt().isBefore(OffsetDateTime.now())) {

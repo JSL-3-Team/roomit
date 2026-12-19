@@ -56,7 +56,7 @@ class PaymentServiceTests {
 
         // 2. 실행
         boolean confirmed = paymentService.confirm(
-                new PaymentConfirmRequest("test-payment-key-2", "test-order-2", 20000L));
+                1L, new PaymentConfirmRequest("test-payment-key-2", "test-order-2", 20000L));
 
         // 3. 확인
         assertThat(confirmed).isFalse();
@@ -82,7 +82,7 @@ class PaymentServiceTests {
                 """);
 
         // 2. 실행: 진짜 승인 코드 부르기
-        paymentService.confirm(new PaymentConfirmRequest("test-payment-key", "test-order-1", 20000L));
+        paymentService.confirm(1L, new PaymentConfirmRequest("test-payment-key", "test-order-1", 20000L));
 
         // 3. 확인: 둘 다 바뀌었나?
         assertThat(paymentRepository.findByOrderId("test-order-1").orElseThrow().getStatus())

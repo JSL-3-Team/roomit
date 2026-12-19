@@ -55,8 +55,10 @@ public class PaymentController {
 
     @Operation(summary = "결제 승인")
     @PostMapping("/confirm")
-    public ResponseEntity<ApiResponse<Void>> confirm(@Valid @RequestBody PaymentConfirmRequest request){
-        boolean confirmed =  paymentService.confirm(request);
+    public ResponseEntity<ApiResponse<Void>> confirm(@AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody PaymentConfirmRequest request){
+        Long memberId = Long.parseLong(jwt.getSubject());
+        boolean confirmed = paymentService.confirm(memberId, request);
         if (!confirmed) {
             throw new BusinessException(PaymentErrorCode.PAYMENT_AUTO_REFUNDED);
         }
@@ -67,8 +69,10 @@ public class PaymentController {
 
     @Operation(summary = "결제 실패 처리")
     @PostMapping("/fail")
-    public ResponseEntity<ApiResponse<Void>> fail(@Valid @RequestBody PaymentFailRequest request){
-        paymentService.fail(request);
+    public ResponseEntity<ApiResponse<Void>> fail(@AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody PaymentFailRequest request){
+        Long memberId = Long.parseLong(jwt.getSubject());
+        paymentService.fail(memberId, request);
         return ResponseEntity.status(HttpStatus.OK).body(
                 new ApiResponse<>(HttpStatus.OK, "결제 실패 처리가 완료되었습니다.", null));
     }

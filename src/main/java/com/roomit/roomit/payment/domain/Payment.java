@@ -86,6 +86,12 @@ public class Payment {
         this.status = PaymentStatus.READY;
     }
 
+    public void validateOwner(Long memberId) {
+        if (!this.memberId.equals(memberId)) {
+            throw new BusinessException(PaymentErrorCode.NOT_PAYMENT_OWNER);
+        }
+    }
+
     public void startApproval(){
         if (this.status != PaymentStatus.READY) {
             throw new BusinessException(PaymentErrorCode.PAYMENT_APPROVAL_NOT_ALLOWED);
