@@ -1,7 +1,9 @@
 package com.roomit.roomit.payment.controller;
 
+import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.global.response.ApiResponse;
 import com.roomit.roomit.payment.controller.dto.*;
+import com.roomit.roomit.payment.exception.PaymentErrorCode;
 import com.roomit.roomit.payment.service.PaymentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -54,7 +56,10 @@ public class PaymentController {
     @Operation(summary = "결제 승인")
     @PostMapping("/confirm")
     public ResponseEntity<ApiResponse<Void>> confirm(@Valid @RequestBody PaymentConfirmRequest request){
-        paymentService.confirm(request);
+        boolean confirmed =  paymentService.confirm(request);
+        if (!confirmed) {
+            throw new BusinessException(PaymentErrorCode.PAYMENT_AUTO_REFUNDED);
+        }
         return ResponseEntity.status(HttpStatus.OK).body(
                 new ApiResponse<>(HttpStatus.OK, "결제 승인에 성공했습니다.", null));
     }

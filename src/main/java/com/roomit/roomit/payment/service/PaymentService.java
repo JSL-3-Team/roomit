@@ -18,6 +18,7 @@ import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.exception.ReservationErrorCode;
 import com.roomit.roomit.reservation.service.ReservationCancelResult;
+import com.roomit.roomit.reservation.service.ReservationConfirmResult;
 import com.roomit.roomit.reservation.service.ReservationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -95,7 +96,7 @@ public class PaymentService {
     }
 
     @Transactional
-    public void confirm(PaymentConfirmRequest request) {
+    public boolean confirm(PaymentConfirmRequest request) {
         // ① 결제 찾기
 
         Payment payment = paymentRepository.findByOrderId(request.orderId())
@@ -140,8 +141,19 @@ public class PaymentService {
                 new PaymentHistory(payment.getId(), PaymentStatus.IN_PROGRESS, PaymentStatus.DONE, "PAYMENT_APPROVAL_APPROVED", null);
         paymentHistoryRepository.save(approvedHistory);
 
-        reservationService.confirm(payment.getReservationId());
+        // ⑥ 예약 확정, 실패하면 자동 환불
+        ReservationConfirmResult result = reservationService.confirm(payment.getReservationId());
+        if(!result.isSuccess()) {
+            log.warn("예약 확정 실패로 자동 환불: reservationId={}, result = {}",
+                    payment.getReservationId(), result);
+            Payment approvedPayment = paymentRepository.findByOrderId(request.orderId())
+                    .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
 
+            refund(approvedPayment, "예약 확정 실패로 인한 자동 환불");
+            return false;
+        }
+
+        return true;
     }
     @Transactional
     public void fail(PaymentFailRequest request) {
@@ -176,11 +188,23 @@ public class PaymentService {
         if(reservation.getStartAt().isBefore(OffsetDateTime.now())) {
             throw new BusinessException(ReservationErrorCode.CANCEL_PERIOD_PASSED);
         }
+
+        refund(payment, request.cancelReason());
+        // 9 예약 취소
+        ReservationCancelResult result = reservationService.cancel(payment.getReservationId());
+        if (!result.isSuccess()) {
+            log.error("환불은 됐지만 예약 취소 실패: reservationId={}, result= {}",
+                    payment.getReservationId(), result);
+        }
+
+    }
+
+    private void refund(Payment payment, String cancelReason) {
         // 4 환불 시작 (DONE -> CANCEL_IN_PROGRESS)
         payment.startCancel();
 
         // 5 토스에 환불 요청
-        String response = tossPaymentsClient.cancel(payment.getPaymentKey(), request.cancelReason());
+        String response = tossPaymentsClient.cancel(payment.getPaymentKey(), cancelReason);
 
         // 6 토스의 답에서 환불 정보 꺼내기
         TossCancelResponse toss = jsonMapper.readValue(response, TossCancelResponse.class);
@@ -190,7 +214,7 @@ public class PaymentService {
         payment.cancel();
         PaymentCancel paymentCancel = new PaymentCancel(payment.getId(),tossCancel.transactionKey(),
                 tossCancel.cancelAmount(),
-                request.cancelReason(), tossCancel.canceledAt(),
+                cancelReason, tossCancel.canceledAt(),
                 response);
         paymentCancelRepository.save(paymentCancel);
 
@@ -201,17 +225,9 @@ public class PaymentService {
         paymentHistoryRepository.save(cancelStartedHistory);
 
         PaymentHistory canceledHistory = new PaymentHistory(payment.getId(),
-                    PaymentStatus.CANCEL_IN_PROGRESS, PaymentStatus.CANCELED, "PAYMENT_CANCELED", request.cancelReason());
+                PaymentStatus.CANCEL_IN_PROGRESS, PaymentStatus.CANCELED, "PAYMENT_CANCELED", cancelReason);
         paymentHistoryRepository.save(canceledHistory);
-        // 9 예약 취소
-        ReservationCancelResult result = reservationService.cancel(payment.getReservationId());
-        if (!result.isSuccess()) {
-            log.error("환불은 됐지만 예약 취소 실패: reservationId={}, result= {}",
-                    payment.getReservationId(), result);
-        }
-
     }
-
 
 
     @Transactional
