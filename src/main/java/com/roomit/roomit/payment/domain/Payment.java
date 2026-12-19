@@ -140,4 +140,12 @@ public class Payment {
         }
         this.status = PaymentStatus.CANCELED;
     }
+
+    // 토스가 환불을 거절함: 돈이 안 돌아갔으니 결제 완료(DONE) 상태로 되돌리기
+    public void failCancel() {
+        if (this.status != PaymentStatus.CANCEL_IN_PROGRESS) {
+            throw new BusinessException(PaymentErrorCode.PAYMENT_CANCEL_COMPLETION_NOT_ALLOWED);
+        }
+        this.status = PaymentStatus.DONE;
+    }
 }
