@@ -98,7 +98,7 @@ public class PaymentController {
                 new ApiResponse<>(HttpStatus.OK, "결제 실패 처리가 완료되었습니다.", null));
     }
 
-    @Operation(summary = "결제 취소", description = "이용 시작 전인 본인의 결제를 전액 환불하고 예약을 취소합니다.")
+    @Operation(summary = "결제 취소", description = "이용 시작 24시간 전까지 본인의 결제를 전액 환불하고 예약을 취소합니다.")
     @PostMapping("/cancel")
     public ResponseEntity<ApiResponse<Void>> cancel(@AuthenticationPrincipal Jwt jwt,
                                                     @Valid @RequestBody PaymentCancelRequest request) {

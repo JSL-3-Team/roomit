@@ -16,7 +16,6 @@ import com.roomit.roomit.payment.repository.PaymentHistoryRepository;
 import com.roomit.roomit.payment.repository.PaymentRepository;
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
-import com.roomit.roomit.reservation.exception.ReservationErrorCode;
 import com.roomit.roomit.reservation.service.ReservationCancelResult;
 import com.roomit.roomit.reservation.service.ReservationConfirmResult;
 import com.roomit.roomit.reservation.service.ReservationService;
@@ -183,11 +182,13 @@ public class PaymentService {
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
         // 2 내 결제인지 확인
         payment.validateOwner(memberId);
-        // 3 이용 시작 전인지 확인
+        // 3 취소 기한(이용 시작 24시간 전)이 지났는지 확인
         Reservation reservation = reservationService.findById(payment.getReservationId());
-        if(reservation.getStartAt().isBefore(OffsetDateTime.now())) {
-            throw new BusinessException(ReservationErrorCode.CANCEL_PERIOD_PASSED);
+        OffsetDateTime cancelDeadline = reservation.getStartAt().minusHours(24);
+        if(cancelDeadline.isBefore(OffsetDateTime.now())) {
+            throw new BusinessException(PaymentErrorCode.CANCEL_PERIOD_EXPIRED);
         }
+
 
         refund(payment, request.cancelReason());
         // 9 예약 취소

@@ -21,7 +21,8 @@ public enum PaymentErrorCode implements ErrorCode {
     RESERVATION_NOT_PAYABLE(HttpStatus.CONFLICT, "결제할 수 없는 예약입니다."),
     PAYMENT_AUTO_REFUNDED(HttpStatus.CONFLICT, "예약을 확정하지 못해 결제 금액을 환불했습니다."),
     NOT_PAYMENT_OWNER(HttpStatus.FORBIDDEN, "본인의 결제만 조회하거나 취소할 수 있습니다."),
-    ALREADY_PROCESSING(HttpStatus.CONFLICT, "결제가 처리 중입니다. 잠시 후 내역을 확인해 주세요.");
+    ALREADY_PROCESSING(HttpStatus.CONFLICT, "결제가 처리 중입니다. 잠시 후 내역을 확인해 주세요."),
+    CANCEL_PERIOD_EXPIRED(HttpStatus.CONFLICT, "이용 24시간 전까지만 취소할 수 있습니다.");
 
 
 
