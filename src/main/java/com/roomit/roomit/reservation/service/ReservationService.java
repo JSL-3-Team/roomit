@@ -1,6 +1,7 @@
 package com.roomit.roomit.reservation.service;
 
 import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.global.pagination.Pagination;
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.exception.ReservationErrorCode;
@@ -13,7 +14,6 @@ import com.roomit.roomit.space.domain.SpaceStatus;
 import com.roomit.roomit.space.repository.SpaceDataAccess;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -30,7 +30,6 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class ReservationService {
 
-    private static final int MAX_PAGE_SIZE = 50;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final int RESERVED_TIME_WEEKS = 4;
 
@@ -214,15 +213,13 @@ public class ReservationService {
         throw new BusinessException(errorCode);
     }
 
+    // 정렬만 정하고, 페이지 번호·크기 보정은 공통 Pagination에 맡김
     private Pageable pageable(ReservationSortType sortType, int page, int size) {
-        int safePage = Math.max(page, 0);
-        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
-
         Sort sort = (sortType == ReservationSortType.OLDEST)
                 ? Sort.by(Sort.Order.asc("startAt"), Sort.Order.asc("id"))
                 : Sort.by(Sort.Order.desc("startAt"), Sort.Order.desc("id"));
 
-        return PageRequest.of(safePage, safeSize, sort);
+        return Pagination.pageable(page, size, sort);
     }
 
     private void validateHourUnit(OffsetDateTime startAt, OffsetDateTime endAt) {

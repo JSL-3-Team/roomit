@@ -1,7 +1,8 @@
 package com.roomit.roomit.reservation.controller;
 
+import com.roomit.roomit.global.pagination.Pagination;
 import com.roomit.roomit.global.response.ApiResponse;
-import com.roomit.roomit.reservation.controller.dto.PageResponse;
+import com.roomit.roomit.global.response.PageResponse;
 import com.roomit.roomit.reservation.controller.dto.ReservationResponse;
 import com.roomit.roomit.reservation.service.ReservationService;
 import com.roomit.roomit.reservation.service.ReservationSortType;
@@ -34,8 +35,8 @@ public class AdminReservationController {
     public ApiResponse<PageResponse<ReservationResponse>> searchReservations(
             @RequestParam(name = "memberId", required = false) Long memberId, //required = false는 "회원 번호를 안 넣어도 된다"
             @RequestParam(name = "sort", defaultValue = "LATEST") ReservationSortType sort,
-            @RequestParam(name = "page", defaultValue = "0") int page,
-            @RequestParam(name = "size", defaultValue = "10") int size) {
+            @RequestParam(name = "page", defaultValue = Pagination.DEFAULT_PAGE) int page,
+            @RequestParam(name = "size", defaultValue = Pagination.DEFAULT_SIZE) int size) {
 
         Page<ReservationResponse> result = reservationService
                 .searchReservations(memberId, sort, page, size)
