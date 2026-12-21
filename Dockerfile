@@ -19,4 +19,6 @@ EXPOSE 8080
 
 USER 10001:10001
 
+ENV SPRING_PROFILES_ACTIVE=prod
+
 ENTRYPOINT ["java", "-jar", "app.jar"]
