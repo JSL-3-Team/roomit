@@ -4,6 +4,7 @@ import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.global.pagination.Pagination;
 import com.roomit.roomit.member.domain.Member;
 import com.roomit.roomit.member.domain.MemberState;
+import com.roomit.roomit.member.domain.MemberRole;
 import com.roomit.roomit.member.controller.dto.MemberSearchField;
 import com.roomit.roomit.member.exception.MemberErrorCode;
 import com.roomit.roomit.member.repository.MemberRepository;
@@ -82,6 +83,21 @@ public class MemberService {
     public Member getMemberById(long memberId) {
         return memberRepository.findById(memberId)
                 .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
+    }
+
+    @Transactional
+    public Member updateMember(long memberId, String name, String phoneNumber, MemberRole role, MemberState state) {
+        Member member = memberRepository.findByIdForUpdate(memberId)
+                .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
+        member.updateByAdmin(name, phoneNumber, role, state);
+        return member;
+    }
+
+    @Transactional
+    public void withdrawByAdmin(long memberId) {
+        Member member = memberRepository.findByIdForUpdate(memberId)
+                .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
+        member.withdraw();
     }
 
     @Transactional
