@@ -1,5 +1,7 @@
 package com.roomit.roomit.reservation.service;
 
+import com.roomit.roomit.branch.domain.BranchOperatingHour;
+import com.roomit.roomit.branch.repository.BranchOperatingHourDataAccess;
 import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.global.pagination.Pagination;
 import com.roomit.roomit.reservation.domain.Reservation;
@@ -21,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -32,9 +36,12 @@ public class ReservationService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final int RESERVED_TIME_WEEKS = 4;
+    // 자정(24:00)까지 영업하는 날은 닫는 시간을 23:59:59로 등록하기로 함
+    private static final LocalTime MIDNIGHT_CLOSE = LocalTime.of(23, 59, 59);
 
     private final ReservationRepository reservationRepository;
     private final SpaceDataAccess spaceDataAccess;
+    private final BranchOperatingHourDataAccess branchOperatingHourDataAccess;
 
     @Transactional
     public Reservation create(Long memberId, Long spaceId,
@@ -66,6 +73,9 @@ public class ReservationService {
         if (headcount > space.getCapacity()) {
             throw new BusinessException(ReservationErrorCode.HEADCOUNT_EXCEEDED);
         }
+
+        // 지점 영업시간 안에 들어가는지 (휴무일, 영업시간 밖이면 거절)
+        validateOperatingHours(space, startAt, endAt);
 
         // 확정 예약, 아직 만료 전인 결제 대기 예약과 겹치면 거절
         if (reservationRepository.existsOverlapping(spaceId, startAt, endAt,
@@ -220,6 +230,47 @@ public class ReservationService {
                 : Sort.by(Sort.Order.desc("startAt"), Sort.Order.desc("id"));
 
         return Pagination.pageable(page, size, sort);
+    }
+
+    // 영업시간 확인: 예약이 그 요일 영업시간 안에 들어가는지
+    // - 영업시간은 하루 안에서만 존재 (DB 규칙: 닫는 시간 > 여는 시간)
+    // - 자정까지 영업하는 날은 닫는 시간이 23:59:59
+    // - 예약 끝이 다음 날 00:00 정각이면 그날 24:00으로 봄
+    private void validateOperatingHours(Space space, OffsetDateTime startAt, OffsetDateTime endAt) {
+        LocalDateTime start = startAt.atZoneSameInstant(KST).toLocalDateTime();
+        LocalDateTime end = endAt.atZoneSameInstant(KST).toLocalDateTime();
+
+        // 시작 날짜의 요일 영업시간 (월요일 1 ~ 일요일 7)
+        short dayOfWeek = (short) start.getDayOfWeek().getValue();
+        BranchOperatingHour operatingHour = branchOperatingHourDataAccess
+                .findByBranch_IdAndDayOfWeek(space.getBranch().getId(), dayOfWeek)
+                .orElse(null);
+
+        // 영업시간이 등록 안 됐거나 휴무일
+        if (operatingHour == null || operatingHour.isClosed()) {
+            throw new BusinessException(ReservationErrorCode.BRANCH_CLOSED_DAY);
+        }
+
+        // 여는 시간보다 일찍 시작
+        if (start.toLocalTime().isBefore(operatingHour.getOpenTime())) {
+            throw new BusinessException(ReservationErrorCode.OUTSIDE_OPERATING_HOURS);
+        }
+
+        // 다음 날 00:00 정각에 끝나는 예약 = 그날 24:00까지 -> 자정까지 영업하는 날만 가능
+        boolean endsAtMidnight = end.toLocalDate().equals(start.toLocalDate().plusDays(1))
+                && end.toLocalTime().equals(LocalTime.MIDNIGHT);
+        if (endsAtMidnight) {
+            if (operatingHour.getCloseTime().isBefore(MIDNIGHT_CLOSE)) {
+                throw new BusinessException(ReservationErrorCode.OUTSIDE_OPERATING_HOURS);
+            }
+            return;
+        }
+
+        // 그 외에는 같은 날 안에서 닫는 시간까지 끝나야 함 (자정 넘김 불가)
+        if (!end.toLocalDate().equals(start.toLocalDate())
+                || end.toLocalTime().isAfter(operatingHour.getCloseTime())) {
+            throw new BusinessException(ReservationErrorCode.OUTSIDE_OPERATING_HOURS);
+        }
     }
 
     private void validateHourUnit(OffsetDateTime startAt, OffsetDateTime endAt) {
