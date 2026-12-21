@@ -27,7 +27,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -190,6 +192,17 @@ public class PaymentService {
         refund(request.orderId(), request.cancelReason(), true);
     }
 
+    // 관리자 환불: 본인 확인·24시간 기한 없이 환불하고 예약도 취소
+    // DONE 상태인지는 refund → startCancel(payment.startCancel())에서 똑같이 검사함
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public void cancelByAdmin(PaymentCancelRequest request) {
+        // 1 결제가 있는지 확인
+        paymentRepository.findByOrderId(request.orderId())
+                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+        // 2 환불하고 예약도 취소
+        refund(request.orderId(), request.cancelReason(), true);
+    }
+
     // 환불하기. 손님이 취소할 때(cancelReservation = true)와 자동 환불(false)이 같이 사용
     private void refund(String orderId, String cancelReason, boolean cancelReservation) {
         // 1 환불 시작 저장 (CANCEL_IN_PROGRESS)
@@ -251,6 +264,33 @@ public class PaymentService {
         }
         return overduePayments.size();
 
+    }
+
+    // 관리자: 예약마다 대표 결제 하나씩 찾기 (결제가 없는 예약은 결과에 없음)
+    // 결제 시도가 여러 건이면 승인된 결제(approvedAt 있음)를 먼저, 없으면 가장 최근 결제
+    public List<AdminPaymentSummaryResponse> findPaymentsByReservations(List<Long> reservationIds) {
+        // 최신순으로 받아 두면 예약마다 처음 만나는 것이 가장 최근 결제
+        List<Payment> payments = paymentRepository.findAllByReservationIdInOrderByCreatedAtDesc(reservationIds);
+
+        Map<Long, Payment> picked = new LinkedHashMap<>();
+        for (Payment payment : payments) {
+            Payment current = picked.get(payment.getReservationId());
+            // 아직 고른 게 없으면 가장 최근 결제를 일단 고르기
+            if (current == null) {
+                picked.put(payment.getReservationId(), payment);
+                continue;
+            }
+            // 고른 게 승인 안 된 결제인데 승인된 결제가 나오면 바꾸기
+            if (current.getApprovedAt() == null && payment.getApprovedAt() != null) {
+                picked.put(payment.getReservationId(), payment);
+            }
+        }
+
+        List<AdminPaymentSummaryResponse> responses = new ArrayList<>();
+        for (Payment payment : picked.values()) {
+            responses.add(AdminPaymentSummaryResponse.from(payment));
+        }
+        return responses;
     }
 
     public List<PaymentResponse> findMyPayments(Long memberId) {
