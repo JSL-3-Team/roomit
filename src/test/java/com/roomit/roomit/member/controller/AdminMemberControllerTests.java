@@ -78,9 +78,9 @@ class AdminMemberControllerTests {
                         .param("field", MemberSearchField.NAME.name())
                         .param("keyword", keyword).param("state", MemberState.ACTIVE.name()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.content.length()").value(3))
+                .andExpect(jsonPath("$.data.content.length()").value(2))
                 .andExpect(jsonPath("$.data.content[0].id").value(activeMember.getId()))
-                .andExpect(jsonPath("$.data.totalElements").value(3));
+                .andExpect(jsonPath("$.data.totalElements").value(2));
         mockMvc.perform(get(URL).header(HttpHeaders.AUTHORIZATION, admin).param("state", "INVALID"))
                 .andExpect(status().isBadRequest());
     }

@@ -80,6 +80,17 @@ public class Member {
         this.password = encodedPassword;
     }
 
+    public void updateByAdmin(String name, String phoneNumber, MemberRole role, MemberState state) {
+        updateProfile(name, phoneNumber);
+        if (role != null) {
+            this.role = role;
+        }
+        if (state != null) {
+            this.state = state;
+            this.deletedAt = state == MemberState.WITHDRAWN ? OffsetDateTime.now() : null;
+        }
+    }
+
     public void withdraw() {
         this.state = MemberState.WITHDRAWN;
         this.deletedAt = OffsetDateTime.now();
