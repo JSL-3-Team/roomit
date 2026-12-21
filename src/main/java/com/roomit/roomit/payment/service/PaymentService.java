@@ -27,7 +27,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -262,6 +264,33 @@ public class PaymentService {
         }
         return overduePayments.size();
 
+    }
+
+    // 관리자: 예약마다 대표 결제 하나씩 찾기 (결제가 없는 예약은 결과에 없음)
+    // 결제 시도가 여러 건이면 승인된 결제(approvedAt 있음)를 먼저, 없으면 가장 최근 결제
+    public List<AdminPaymentSummaryResponse> findPaymentsByReservations(List<Long> reservationIds) {
+        // 최신순으로 받아 두면 예약마다 처음 만나는 것이 가장 최근 결제
+        List<Payment> payments = paymentRepository.findAllByReservationIdInOrderByCreatedAtDesc(reservationIds);
+
+        Map<Long, Payment> picked = new LinkedHashMap<>();
+        for (Payment payment : payments) {
+            Payment current = picked.get(payment.getReservationId());
+            // 아직 고른 게 없으면 가장 최근 결제를 일단 고르기
+            if (current == null) {
+                picked.put(payment.getReservationId(), payment);
+                continue;
+            }
+            // 고른 게 승인 안 된 결제인데 승인된 결제가 나오면 바꾸기
+            if (current.getApprovedAt() == null && payment.getApprovedAt() != null) {
+                picked.put(payment.getReservationId(), payment);
+            }
+        }
+
+        List<AdminPaymentSummaryResponse> responses = new ArrayList<>();
+        for (Payment payment : picked.values()) {
+            responses.add(AdminPaymentSummaryResponse.from(payment));
+        }
+        return responses;
     }
 
     public List<PaymentResponse> findMyPayments(Long memberId) {
