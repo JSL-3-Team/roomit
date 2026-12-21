@@ -12,6 +12,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.OffsetDateTime;
 
@@ -64,6 +65,13 @@ public class Reservation {
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
+
+    // 마지막으로 바뀐 시각
+    // - 엔티티로 저장할 때(예약 생성)는 @UpdateTimestamp가 자동으로 채움
+    // - 상태 변경은 UPDATE 쿼리로 하므로 쿼리에서 직접 넣음
+    @UpdateTimestamp
+    @Column(name = "updated_at")
+    private OffsetDateTime updatedAt;
 
     public static Reservation createPending(Long memberId, Long spaceId,
                                             OffsetDateTime startAt, OffsetDateTime endAt,
