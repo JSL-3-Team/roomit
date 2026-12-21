@@ -8,6 +8,7 @@ import com.roomit.roomit.payment.repository.PaymentRepository;
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.repository.ReservationRepository;
+import com.roomit.roomit.reservation.service.ReservationService;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,38 @@ class PaymentServiceTests {
     @Autowired PaymentRepository paymentRepository;
     @Autowired ReservationRepository reservationRepository;
     @MockitoBean TossPaymentsClient tossPaymentsClient;
+    @Autowired ReservationService reservationService;
+
+    @Test
+    @DisplayName("예약을 확정하지 못하면 결제를 자동으로 환불한다")
+    void confirm_refundsPayment_whenReservationNotConfirmed() {
+        // 1. 준비: 예약과 결제를 만들고, 예약만 먼저 취소하기
+        Long spaceId = reservationRepository.findById(1L).orElseThrow().getSpaceId();
+        OffsetDateTime startAt = OffsetDateTime.now().plusDays(30);
+        Reservation reservation = reservationRepository.save(Reservation.createPending(
+                1L, spaceId, startAt, startAt.plusHours(2), 2, null, 10000L, 20000L));
+        paymentRepository.save(new Payment(
+                "test-order-2", reservation.getId(), 1L, 20000L, reservation.getExpiresAt()));
+        reservationService.cancelMyReservation(reservation.getId(), 1L);
+
+        // 가짜 토스: 승인도 성공, 환불도 성공
+        given(tossPaymentsClient.confirm(any(), any(), any())).willReturn("""
+                {"method":"간편결제","approvedAt":"2026-12-19T10:40:00+09:00","easyPay":{"provider":"토스페이"}}
+                """);
+        given(tossPaymentsClient.cancel(any(), any())).willReturn("""
+                {"cancels":[{"transactionKey":"test-transaction-2","cancelAmount":20000,"canceledAt":"2026-12-19T10:40:01+09:00"}]}
+                """);
+
+        // 2. 실행
+        boolean confirmed = paymentService.confirm(
+                1L, new PaymentConfirmRequest("test-payment-key-2", "test-order-2", 20000L));
+
+        // 3. 확인
+        assertThat(confirmed).isFalse();
+        // 여기에 결제 상태 확인
+        assertThat(paymentRepository.findByOrderId("test-order-2").orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.CANCELED);
+    }
 
     @Test
     @DisplayName("결제를 승인하면 결제는 완료, 예약은 확정이 된다")
@@ -49,7 +82,7 @@ class PaymentServiceTests {
                 """);
 
         // 2. 실행: 진짜 승인 코드 부르기
-        paymentService.confirm(new PaymentConfirmRequest("test-payment-key", "test-order-1", 20000L));
+        paymentService.confirm(1L, new PaymentConfirmRequest("test-payment-key", "test-order-1", 20000L));
 
         // 3. 확인: 둘 다 바뀌었나?
         assertThat(paymentRepository.findByOrderId("test-order-1").orElseThrow().getStatus())

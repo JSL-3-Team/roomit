@@ -65,7 +65,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update Reservation r
-            set r.status = :expired
+            set r.status = :expired,
+                r.updatedAt = :now
             where r.status = :pending
               and r.expiresAt <= :now
             """)
@@ -78,7 +79,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update Reservation r
-            set r.status = :completed
+            set r.status = :completed,
+                r.updatedAt = :now
             where r.status = :confirmed
               and r.endAt <= :now
             """)
@@ -92,7 +94,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
     @Modifying(flushAutomatically = true)
     @Query("""
             update Reservation r
-            set r.status = :confirmed
+            set r.status = :confirmed,
+                r.updatedAt = :now
             where r.id = :id
               and r.status = :pending
               and r.expiresAt > :now
@@ -108,7 +111,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
     @Query("""
             update Reservation r
             set r.status = :canceled,
-                r.canceledAt = :now
+                r.canceledAt = :now,
+                r.updatedAt = :now
             where r.id = :id
               and r.status = :pending
               and r.expiresAt > :now
@@ -126,7 +130,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
     @Query("""
             update Reservation r
             set r.status = :canceled,
-                r.canceledAt = :now
+                r.canceledAt = :now,
+                r.updatedAt = :now
             where r.id = :id
               and r.status = :confirmed
             """)

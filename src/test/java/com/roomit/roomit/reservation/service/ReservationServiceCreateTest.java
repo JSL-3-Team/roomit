@@ -1,7 +1,9 @@
 package com.roomit.roomit.reservation.service;
 
 import com.roomit.roomit.branch.domain.Branch;
+import com.roomit.roomit.branch.domain.BranchOperatingHour;
 import com.roomit.roomit.branch.repository.BranchDataAccess;
+import com.roomit.roomit.branch.repository.BranchOperatingHourDataAccess;
 import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
@@ -18,9 +20,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -29,9 +32,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Transactional   // 테스트가 끝나면 DB 변경을 전부 되돌림
 class ReservationServiceCreateTest {
 
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final Long MEMBER_ID = 1L;
     private static final int CAPACITY = 4;
     private static final long PRICE_HOUR = 15000L;
+    private static final LocalTime OPEN = LocalTime.of(9, 0);
+    private static final LocalTime CLOSE = LocalTime.of(22, 0);
 
     @Autowired
     private ReservationService reservationService;
@@ -40,28 +46,33 @@ class ReservationServiceCreateTest {
     private BranchDataAccess branchDataAccess;
 
     @Autowired
+    private BranchOperatingHourDataAccess branchOperatingHourDataAccess;
+
+    @Autowired
     private SpaceDataAccess spaceDataAccess;
 
     private Branch branch;
-    private OffsetDateTime startAt;
+    private LocalDate tomorrow;
 
     @BeforeEach
     void setUp() {
-        // 테스트용 지점 (테스트 끝나면 되돌려짐)
-        branch = branchDataAccess.save(Branch.create("테스트 지점", "서울시 테스트구",
-                null, new BigDecimal("37.5000000"), new BigDecimal("127.0000000")));
-        // 내일 정각
-        startAt = OffsetDateTime.now(ZoneId.of("Asia/Seoul"))
-                .plusDays(1).truncatedTo(ChronoUnit.HOURS);
+        // 테스트용 지점 + 월~일 09:00~22:00 영업시간 (테스트 끝나면 되돌려짐)
+        branch = saveBranch("테스트 지점");
+        for (short day = 1; day <= 7; day++) {
+            branchOperatingHourDataAccess.save(BranchOperatingHour.create(branch, day, OPEN, CLOSE, false));
+        }
+        tomorrow = LocalDate.now(KST).plusDays(1);
     }
+
+    // ===== 공간 연결 =====
 
     @Test
     @DisplayName("정상 예약: 공간 가격으로 금액 계산, 결제 대기로 생성")
     void createWithSpacePrice() {
-        Space space = saveSpace("방A");
+        Space space = saveSpace(branch, "방A");
 
         Reservation reservation = reservationService.create(MEMBER_ID, space.getId(),
-                startAt, startAt.plusHours(2), 2, null);
+                at(14), at(16), 2, null);
 
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.PENDING_PAYMENT);
         assertThat(reservation.getPricePerHour()).isEqualTo(PRICE_HOUR);
@@ -71,10 +82,10 @@ class ReservationServiceCreateTest {
     @Test
     @DisplayName("정원과 같은 인원은 예약 가능")
     void createWithFullCapacity() {
-        Space space = saveSpace("방B");
+        Space space = saveSpace(branch, "방B");
 
         Reservation reservation = reservationService.create(MEMBER_ID, space.getId(),
-                startAt, startAt.plusHours(1), CAPACITY, null);
+                at(14), at(15), CAPACITY, null);
 
         assertThat(reservation.getHeadcount()).isEqualTo(CAPACITY);
     }
@@ -82,34 +93,34 @@ class ReservationServiceCreateTest {
     @Test
     @DisplayName("정원 초과 -> HEADCOUNT_EXCEEDED")
     void createOverCapacity() {
-        Space space = saveSpace("방C");
+        Space space = saveSpace(branch, "방C");
 
         assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
-                        startAt, startAt.plusHours(1), CAPACITY + 1, null),
+                        at(14), at(15), CAPACITY + 1, null),
                 ReservationErrorCode.HEADCOUNT_EXCEEDED);
     }
 
     @Test
     @DisplayName("예약 불가 상태의 방 -> SPACE_NOT_AVAILABLE")
     void createUnavailableSpace() {
-        Space space = saveSpace("방D");
+        Space space = saveSpace(branch, "방D");
         space.update(space.getName(), CAPACITY, PRICE_HOUR, SpaceStatus.UNAVAILABLE);
         spaceDataAccess.saveAndFlush(space);
 
         assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
-                        startAt, startAt.plusHours(1), 2, null),
+                        at(14), at(15), 2, null),
                 ReservationErrorCode.SPACE_NOT_AVAILABLE);
     }
 
     @Test
     @DisplayName("삭제된 방 -> SPACE_NOT_FOUND")
     void createDeletedSpace() {
-        Space space = saveSpace("방E");
+        Space space = saveSpace(branch, "방E");
         space.delete();
         spaceDataAccess.saveAndFlush(space);
 
         assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
-                        startAt, startAt.plusHours(1), 2, null),
+                        at(14), at(15), 2, null),
                 ReservationErrorCode.SPACE_NOT_FOUND);
     }
 
@@ -117,14 +128,126 @@ class ReservationServiceCreateTest {
     @DisplayName("없는 방 -> SPACE_NOT_FOUND")
     void createNotFoundSpace() {
         assertError(() -> reservationService.create(MEMBER_ID, 999_999_999L,
-                        startAt, startAt.plusHours(1), 2, null),
+                        at(14), at(15), 2, null),
                 ReservationErrorCode.SPACE_NOT_FOUND);
+    }
+
+    // ===== 영업시간 =====
+
+    @Test
+    @DisplayName("닫는 시각에 딱 끝나는 예약은 가능 (21:00~22:00)")
+    void endsExactlyAtClose() {
+        Space space = saveSpace(branch, "방F");
+
+        Reservation reservation = reservationService.create(MEMBER_ID, space.getId(),
+                at(21), at(22), 2, null);
+
+        assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.PENDING_PAYMENT);
+    }
+
+    @Test
+    @DisplayName("여는 시간 전에 시작 -> OUTSIDE_OPERATING_HOURS (08:00~10:00)")
+    void startsBeforeOpen() {
+        Space space = saveSpace(branch, "방G");
+
+        assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
+                        at(8), at(10), 2, null),
+                ReservationErrorCode.OUTSIDE_OPERATING_HOURS);
+    }
+
+    @Test
+    @DisplayName("닫는 시간 뒤에 끝남 -> OUTSIDE_OPERATING_HOURS (21:00~23:00)")
+    void endsAfterClose() {
+        Space space = saveSpace(branch, "방H");
+
+        assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
+                        at(21), at(23), 2, null),
+                ReservationErrorCode.OUTSIDE_OPERATING_HOURS);
+    }
+
+    @Test
+    @DisplayName("휴무일 -> BRANCH_CLOSED_DAY")
+    void closedDay() {
+        Space space = saveSpace(branch, "방I");
+        setHours(tomorrow, null, null, true);   // 내일 요일을 휴무로
+
+        assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
+                        at(14), at(15), 2, null),
+                ReservationErrorCode.BRANCH_CLOSED_DAY);
+    }
+
+    @Test
+    @DisplayName("영업시간이 등록 안 된 지점 -> BRANCH_CLOSED_DAY")
+    void noOperatingHours() {
+        Branch emptyBranch = saveBranch("영업시간 없는 지점");
+        Space space = saveSpace(emptyBranch, "방J");
+
+        assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
+                        at(14), at(15), 2, null),
+                ReservationErrorCode.BRANCH_CLOSED_DAY);
+    }
+
+    @Test
+    @DisplayName("자정까지 영업(23:59:59)이면 23:00~24:00 예약 가능 (끝 = 다음 날 00:00)")
+    void untilMidnight() {
+        Space space = saveSpace(branch, "방K");
+        setHours(tomorrow, OPEN, LocalTime.of(23, 59, 59), false);
+
+        Reservation reservation = reservationService.create(MEMBER_ID, space.getId(),
+                at(23), midnight(), 2, null);
+
+        assertThat(reservation.getTotalPrice()).isEqualTo(PRICE_HOUR);   // 정확히 1시간
+    }
+
+    @Test
+    @DisplayName("22시에 닫는 날은 23:00~24:00 예약 불가")
+    void midnightButClosesEarlier() {
+        Space space = saveSpace(branch, "방L");
+
+        assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
+                        at(23), midnight(), 2, null),
+                ReservationErrorCode.OUTSIDE_OPERATING_HOURS);
+    }
+
+    @Test
+    @DisplayName("자정을 넘기는 예약은 불가 (23:00~다음 날 01:00)")
+    void crossesMidnight() {
+        Space space = saveSpace(branch, "방M");
+        setHours(tomorrow, OPEN, LocalTime.of(23, 59, 59), false);
+
+        assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
+                        at(23), midnight().plusHours(1), 2, null),
+                ReservationErrorCode.OUTSIDE_OPERATING_HOURS);
     }
 
     // ===== 도우미 =====
 
-    private Space saveSpace(String name) {
-        return spaceDataAccess.saveAndFlush(Space.create(branch, name, CAPACITY, PRICE_HOUR));
+    // 내일(한국 시간) hour시 정각
+    private OffsetDateTime at(int hour) {
+        return tomorrow.atTime(hour, 0).atZone(KST).toOffsetDateTime();
+    }
+
+    // 내일 24:00 = 모레 00:00
+    private OffsetDateTime midnight() {
+        return tomorrow.plusDays(1).atStartOfDay(KST).toOffsetDateTime();
+    }
+
+    private Branch saveBranch(String name) {
+        return branchDataAccess.save(Branch.create(name, "서울시 테스트구",
+                null, new BigDecimal("37.5000000"), new BigDecimal("127.0000000")));
+    }
+
+    private Space saveSpace(Branch target, String name) {
+        return spaceDataAccess.saveAndFlush(Space.create(target, name, CAPACITY, PRICE_HOUR));
+    }
+
+    // 특정 날짜 요일의 영업시간 바꾸기
+    private void setHours(LocalDate date, LocalTime open, LocalTime close, boolean closed) {
+        BranchOperatingHour hour = branchOperatingHourDataAccess
+                .findByBranch_IdAndDayOfWeek(branch.getId(), (short) date.getDayOfWeek().getValue())
+                .orElseThrow();
+        hour.updateHours(open, close, closed);
+        branchOperatingHourDataAccess.saveAndFlush(hour);
     }
 
     private void assertError(ThrowingCallable call, ReservationErrorCode errorCode) {
