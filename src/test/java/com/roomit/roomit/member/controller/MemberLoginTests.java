@@ -218,7 +218,9 @@ class MemberLoginTests {
 
         mockMvc.perform(get(PROFILE_URL).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isUnauthorized())
-                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("Member account inactive")));
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message").value(GlobalErrorCode.UNAUTHORIZED.getMessage()))
+                .andExpect(jsonPath("$.data").doesNotExist());
         refresh(refreshCookie).andExpect(status().isUnauthorized());
         expectLoginFailure(PASSWORD);
     }
@@ -399,7 +401,9 @@ class MemberLoginTests {
     void requiresATokenForProfileLookup() throws Exception {
         mockMvc.perform(get(PROFILE_URL))
                 .andExpect(status().isUnauthorized())
-                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, startsWith("Bearer")));
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message").value(GlobalErrorCode.UNAUTHORIZED.getMessage()))
+                .andExpect(jsonPath("$.data").doesNotExist());
     }
 
     @Test
