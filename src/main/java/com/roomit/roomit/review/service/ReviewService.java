@@ -68,6 +68,34 @@ public class ReviewService {
         }
     }
 
+    // 본인 리뷰 삭제 (소프트 삭제, 댓글도 같이)
+    // 없거나 / 남의 리뷰거나 / 이미 지운 리뷰면 404
+    @Transactional
+    public void deleteMyReview(Long reviewId, Long memberId) {
+        OffsetDateTime now = OffsetDateTime.now();
+
+        int updated = reviewRepository.softDeleteMine(reviewId, memberId, now);
+        if (updated == 0) {
+            throw new BusinessException(ReviewErrorCode.REVIEW_NOT_FOUND);
+        }
+
+        reviewRepository.softDeleteCommentsByReviewId(reviewId, now);
+    }
+
+    // 관리자 리뷰 삭제 (누구 리뷰든, 댓글도 같이)
+    // 없거나 / 이미 지운 리뷰면 404
+    @Transactional
+    public void deleteByAdmin(Long reviewId) {
+        OffsetDateTime now = OffsetDateTime.now();
+
+        int updated = reviewRepository.softDelete(reviewId, now);
+        if (updated == 0) {
+            throw new BusinessException(ReviewErrorCode.REVIEW_NOT_FOUND);
+        }
+
+        reviewRepository.softDeleteCommentsByReviewId(reviewId, now);
+    }
+
     // 이용 완료(COMPLETED)이거나,
     // 확정(CONFIRMED)인데 종료 시간이 지난 예약 (이용 완료 스케줄러가 10분마다라 아직 안 바뀐 경우)
     private void validateFinished(Reservation reservation, OffsetDateTime now) {

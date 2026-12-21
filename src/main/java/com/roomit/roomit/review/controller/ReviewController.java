@@ -16,6 +16,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -44,6 +46,19 @@ public class ReviewController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>(HttpStatus.CREATED, "리뷰가 등록되었습니다.",
                         ReviewResponse.from(saved)));
+    }
+
+    @Operation(summary = "내 리뷰 삭제",
+            description = "본인 리뷰만 삭제 가능 (다른 회원의 리뷰면 404). "
+                    + "리뷰에 달린 댓글도 함께 삭제되며, 삭제한 예약에는 리뷰를 다시 쓸 수 없음",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @DeleteMapping("/{id}")
+    public ApiResponse<Void> delete(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable("id") Long id) {
+
+        reviewService.deleteMyReview(id, currentMemberId(jwt));
+        return new ApiResponse<>(HttpStatus.OK, "리뷰가 삭제되었습니다.", null);
     }
 
     // 토큰에서 로그인한 회원 번호 꺼내기 (ReservationController와 같은 방식)
