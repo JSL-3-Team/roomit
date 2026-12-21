@@ -190,6 +190,17 @@ public class PaymentService {
         refund(request.orderId(), request.cancelReason(), true);
     }
 
+    // 관리자 환불: 본인 확인·24시간 기한 없이 환불하고 예약도 취소
+    // DONE 상태인지는 refund → startCancel(payment.startCancel())에서 똑같이 검사함
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public void cancelByAdmin(PaymentCancelRequest request) {
+        // 1 결제가 있는지 확인
+        paymentRepository.findByOrderId(request.orderId())
+                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+        // 2 환불하고 예약도 취소
+        refund(request.orderId(), request.cancelReason(), true);
+    }
+
     // 환불하기. 손님이 취소할 때(cancelReservation = true)와 자동 환불(false)이 같이 사용
     private void refund(String orderId, String cancelReason, boolean cancelReservation) {
         // 1 환불 시작 저장 (CANCEL_IN_PROGRESS)
