@@ -1,6 +1,10 @@
 package com.roomit.roomit.review.repository;
 
 import com.roomit.roomit.review.domain.Review;
+import com.roomit.roomit.review.service.dto.ReviewSummary;
+import com.roomit.roomit.review.service.dto.ReviewWithAuthor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -16,6 +20,42 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
 
     // 삭제 안 된 리뷰 한 건 조회
     Optional<Review> findByIdAndDeletedAtIsNull(Long id);
+
+    // ===== 조회 =====
+
+    // 내 리뷰 목록 (삭제 제외, 정렬은 Pageable로 넘김)
+    Page<Review> findByMemberIdAndDeletedAtIsNull(Long memberId, Pageable pageable);
+
+    // 지점 리뷰 목록 (삭제 제외, 최신순)
+    // 리뷰와 작성자(회원)를 한 번에 꺼냄 → 리뷰마다 회원을 따로 조회하지 않음
+    // left join: 혹시 회원 행이 없어도 리뷰는 나오게
+    @Query(value = """
+            select new com.roomit.roomit.review.service.dto.ReviewWithAuthor(r, m.name, m.state)
+            from Review r
+            left join Member m on m.id = r.memberId
+            where r.branchId = :branchId
+              and r.deletedAt is null
+            order by r.createdAt desc, r.id desc
+            """,
+            countQuery = """
+            select count(r)
+            from Review r
+            where r.branchId = :branchId
+              and r.deletedAt is null
+            """)
+    Page<ReviewWithAuthor> findBranchReviews(@Param("branchId") Long branchId, Pageable pageable);
+
+    // 지점 리뷰 요약: 평균 별점, 리뷰 수 (삭제 제외)
+    // 리뷰가 하나도 없으면 평균은 null, 개수는 0
+    @Query("""
+            select new com.roomit.roomit.review.service.dto.ReviewSummary(avg(r.score), count(r))
+            from Review r
+            where r.branchId = :branchId
+              and r.deletedAt is null
+            """)
+    ReviewSummary summarizeByBranchId(@Param("branchId") Long branchId);
+
+    // ===== 삭제 =====
 
     // 본인 리뷰 소프트 삭제
     // 조건: 내 리뷰 + 아직 안 지워짐

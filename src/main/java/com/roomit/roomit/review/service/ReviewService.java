@@ -1,16 +1,21 @@
 package com.roomit.roomit.review.service;
 
 import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.global.pagination.Pagination;
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.repository.ReservationRepository;
 import com.roomit.roomit.review.domain.Review;
 import com.roomit.roomit.review.exception.ReviewErrorCode;
 import com.roomit.roomit.review.repository.ReviewRepository;
+import com.roomit.roomit.review.service.dto.ReviewSummary;
+import com.roomit.roomit.review.service.dto.ReviewWithAuthor;
 import com.roomit.roomit.space.domain.Space;
 import com.roomit.roomit.space.repository.SpaceDataAccess;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,9 +29,14 @@ public class ReviewService {
     // 이용 종료 후 리뷰를 쓸 수 있는 기간
     private static final int REVIEW_PERIOD_DAYS = 5;
 
+    // 최신순 (같은 시각이면 나중에 쓴 것 먼저)
+    private static final Sort LATEST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
+
     private final ReviewRepository reviewRepository;
     private final ReservationRepository reservationRepository;
     private final SpaceDataAccess spaceDataAccess;
+
+    // ===== 작성 =====
 
     @Transactional
     public Review create(Long memberId, Long reservationId, int score, String comment) {
@@ -68,6 +78,28 @@ public class ReviewService {
         }
     }
 
+    // ===== 조회 =====
+
+    // 내 리뷰 목록 (삭제 제외, 최신순)
+    public Page<Review> findMyReviews(Long memberId, int page, int size) {
+        return reviewRepository.findByMemberIdAndDeletedAtIsNull(
+                memberId, Pagination.pageable(page, size, LATEST));
+    }
+
+    // 지점 리뷰 목록 (삭제 제외, 최신순)
+    // 정렬은 쿼리 안에 넣어 둬서 여기서는 정렬 없이 넘김
+    public Page<ReviewWithAuthor> findBranchReviews(Long branchId, int page, int size) {
+        return reviewRepository.findBranchReviews(
+                branchId, Pagination.pageable(page, size, Sort.unsorted()));
+    }
+
+    // 지점 리뷰 요약 (평균 별점, 리뷰 수)
+    public ReviewSummary summarizeBranchReviews(Long branchId) {
+        return reviewRepository.summarizeByBranchId(branchId);
+    }
+
+    // ===== 삭제 =====
+
     // 본인 리뷰 삭제 (소프트 삭제, 댓글도 같이)
     // 없거나 / 남의 리뷰거나 / 이미 지운 리뷰면 404
     @Transactional
@@ -95,6 +127,8 @@ public class ReviewService {
 
         reviewRepository.softDeleteCommentsByReviewId(reviewId, now);
     }
+
+    // ===== 도우미 =====
 
     // 이용 완료(COMPLETED)이거나,
     // 확정(CONFIRMED)인데 종료 시간이 지난 예약 (이용 완료 스케줄러가 10분마다라 아직 안 바뀐 경우)
