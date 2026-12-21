@@ -10,7 +10,8 @@ import org.springframework.http.HttpStatus;
 public enum SpaceErrorCode implements ErrorCode {
     SPACE_NOT_FOUND(HttpStatus.NOT_FOUND, "공간을 찾을 수 없습니다."),
     SPACE_NAME_DUPLICATED(HttpStatus.CONFLICT, "해당 지점에 같은 이름의 공간이 이미 있습니다."),
-    BRANCH_NOT_FOUND(HttpStatus.NOT_FOUND, "지점을 찾을 수 없습니다.");
+    BRANCH_NOT_FOUND(HttpStatus.NOT_FOUND, "지점을 찾을 수 없습니다."),
+    BRANCH_ADMIN_ACCESS_DENIED(HttpStatus.FORBIDDEN, "담당 지점의 공간만 관리할 수 있습니다.");
 
     private final HttpStatus status;
     private final String message;
