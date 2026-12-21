@@ -44,4 +44,17 @@ public class PaymentCancel {
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
+
+    public PaymentCancel(Long paymentId, String transactionKey, Long cancelAmount,
+                         String cancelReason, OffsetDateTime canceledAt, String rawResponse) {
+        this.paymentId = paymentId;
+        this.transactionKey = transactionKey;
+        this.cancelAmount = cancelAmount;
+        this.cancelReason = cancelReason;
+        this.canceledAt = canceledAt;
+        this.rawResponse = rawResponse;
+    }
+
+
+
 }
