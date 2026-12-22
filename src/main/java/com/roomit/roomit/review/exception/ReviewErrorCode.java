@@ -15,6 +15,9 @@ public enum ReviewErrorCode implements ErrorCode {
     REVIEW_PERIOD_PASSED(HttpStatus.CONFLICT, "리뷰 작성 기간(이용 후 5일)이 지났습니다."),
     REVIEW_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 리뷰를 작성한 예약입니다."),
 
+    // 리뷰 수정
+    REVIEW_EDIT_PERIOD_PASSED(HttpStatus.CONFLICT, "리뷰 수정 기간(작성 후 5일)이 지났습니다."),
+
     // 리뷰 조회·삭제
     REVIEW_NOT_FOUND(HttpStatus.NOT_FOUND, "리뷰를 찾을 수 없습니다.");
 
