@@ -2,6 +2,7 @@ package com.roomit.roomit.space.service;
 
 import com.roomit.roomit.branch.domain.Branch;
 import com.roomit.roomit.branch.domain.BranchOperatingHour;
+import com.roomit.roomit.branch.repository.BranchHolidayRepository;
 import com.roomit.roomit.branch.repository.BranchDataAccess;
 import com.roomit.roomit.branch.repository.BranchOperatingHourDataAccess;
 import com.roomit.roomit.global.exception.BusinessException;
@@ -42,6 +43,9 @@ public class SpaceService {
     @Autowired
     private BranchOperatingHourDataAccess branchOperatingHourDataAccess;
 
+    @Autowired
+    private BranchHolidayRepository branchHolidayRepository;
+
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
 
     public List<SpaceInfo> getSpaces(Long branchId) {
@@ -65,6 +69,9 @@ public class SpaceService {
                 .findByBranch_IdAndDayOfWeek(space.getBranch().getId(), dayOfWeek)
                 .orElse(null);
 
+        boolean holiday = branchHolidayRepository.existsByBranch_IdAndHolidayDate(
+                space.getBranch().getId(), date);
+
         OffsetDateTime dayStart = date.atStartOfDay(BUSINESS_ZONE).toOffsetDateTime();
         OffsetDateTime dayEnd = date.plusDays(1).atStartOfDay(BUSINESS_ZONE).toOffsetDateTime();
 
@@ -73,7 +80,7 @@ public class SpaceService {
                 spaceId, dayStart, dayEnd, BLOCKING_RESERVATION_STATUSES);
 
         // 영업시간이 등록되지 않았거나 휴무일이면 영업하지 않는 날로 표시.
-        boolean closed = operatingHour == null || operatingHour.isClosed();
+        boolean closed = holiday || operatingHour == null || operatingHour.isClosed();
         LocalTime openTime = closed ? null : operatingHour.getOpenTime();
         LocalTime closeTime = closed ? null : operatingHour.getCloseTime();
         // 화면에 보여줄 예약 시작·종료 시각과 결제 만료 시각을 응답에 담음.

@@ -14,7 +14,11 @@ public enum BranchErrorCode implements ErrorCode {
     INVALID_BRANCH_IMAGE(HttpStatus.BAD_REQUEST, "비어 있지 않은 JPEG, PNG, GIF 또는 WebP 사진을 선택해 주세요."),
     INVALID_BRANCH_SEARCH(HttpStatus.BAD_REQUEST, "거리 검색에는 올바른 위도와 경도가 필요합니다."),
     ADDRESS_NOT_FOUND(HttpStatus.BAD_REQUEST, "카카오 주소 검색 결과가 없습니다. 주소를 확인해 주세요."),
-    KAKAO_ADDRESS_LOOKUP_FAILED(HttpStatus.BAD_GATEWAY, "카카오 주소 검색에 실패했습니다.");
+    KAKAO_ADDRESS_LOOKUP_FAILED(HttpStatus.BAD_GATEWAY, "카카오 주소 검색에 실패했습니다."),
+    INVALID_HOLIDAY_RANGE(HttpStatus.BAD_REQUEST, "휴무일 조회 기간이 올바르지 않습니다."),
+    HOLIDAY_ALREADY_EXISTS(HttpStatus.CONFLICT, "해당 날짜는 이미 휴무일로 등록되어 있습니다."),
+    HOLIDAY_NOT_FOUND(HttpStatus.NOT_FOUND, "휴무일을 찾을 수 없습니다."),
+    BRANCH_ADMIN_REQUIRED(HttpStatus.FORBIDDEN, "해당 지점의 지점 관리자만 휴무일을 관리할 수 있습니다.");
 
     private final HttpStatus status;
     private final String message;
