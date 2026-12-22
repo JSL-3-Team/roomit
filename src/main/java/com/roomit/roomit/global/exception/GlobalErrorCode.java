@@ -15,7 +15,10 @@ public enum GlobalErrorCode implements ErrorCode {
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 리소스를 찾을 수 없습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 HTTP 메서드입니다."),
     CONFLICT(HttpStatus.CONFLICT, "요청이 현재 리소스 상태와 충돌합니다."),
-    INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");
+    INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다."),
+    INVALID_IMAGE_FILE(HttpStatus.BAD_REQUEST, "JPG,PNG,WEBP 이미지만 올릴 수 있습니다."),
+    FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "사진은 1장에 5MB, 최대 5장까지 올릴 수 있습니다.");
+    
 
     private final HttpStatus status;
     private final String message;

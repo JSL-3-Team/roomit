@@ -1,6 +1,8 @@
 package com.roomit.roomit.global.storage;
 
 import com.roomit.roomit.global.config.StorageProperties;
+import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.global.exception.GlobalErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -24,6 +26,9 @@ public class ImageStorageService {
     private final StorageProperties storage;
 
     public void upload(MultipartFile file, String key, String contentType) {
+        if (ImageFormat.detect(file).isEmpty()) {
+            throw new BusinessException(GlobalErrorCode.INVALID_IMAGE_FILE);
+        }
         try (var input = file.getInputStream()) {
             s3Client.putObject(request -> request.bucket(storage.bucket()).key(key).contentType(contentType),
                     RequestBody.fromInputStream(input, file.getSize()));

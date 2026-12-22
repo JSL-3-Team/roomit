@@ -10,7 +10,6 @@ import java.util.Optional;
 public enum ImageFormat {
     JPEG("jpg", "image/jpeg"),
     PNG("png", "image/png"),
-    GIF("gif", "image/gif"),
     WEBP("webp", "image/webp");
 
     private final String extension;
@@ -34,7 +33,6 @@ public enum ImageFormat {
             String header = HexFormat.of().formatHex(input.readNBytes(12));
             if (header.startsWith("ffd8ff")) return Optional.of(JPEG);
             if (header.startsWith("89504e470d0a1a0a")) return Optional.of(PNG);
-            if (header.startsWith("474946383761") || header.startsWith("474946383961")) return Optional.of(GIF);
             if (header.length() == 24 && header.startsWith("52494646")
                     && header.endsWith("57454250")) return Optional.of(WEBP);
             return Optional.empty();
