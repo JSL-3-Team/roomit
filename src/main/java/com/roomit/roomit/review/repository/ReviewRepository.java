@@ -55,6 +55,29 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
             """)
     ReviewSummary summarizeByBranchId(@Param("branchId") Long branchId);
 
+    // ===== 수정 =====
+
+    // 본인 리뷰 수정 (별점 + 내용)
+    // 조건: 내 리뷰 + 안 지워짐 + 작성 시각이 editableFrom 이후 (= 작성 후 5일 안)
+    // 반환값: 1 = 수정 성공, 0 = 조건에 안 맞음 (이유는 서비스에서 다시 확인)
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update Review r
+            set r.score = :score,
+                r.comment = :comment,
+                r.updatedAt = :now
+            where r.id = :id
+              and r.memberId = :memberId
+              and r.deletedAt is null
+              and r.createdAt >= :editableFrom
+            """)
+    int updateMine(@Param("id") Long id,
+                   @Param("memberId") Long memberId,
+                   @Param("score") int score,
+                   @Param("comment") String comment,
+                   @Param("now") OffsetDateTime now,
+                   @Param("editableFrom") OffsetDateTime editableFrom);
+
     // ===== 삭제 =====
 
     // 본인 리뷰 소프트 삭제
@@ -87,7 +110,7 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
                    @Param("now") OffsetDateTime now);
 
     // 리뷰에 달린 댓글 전부 소프트 삭제 (리뷰 삭제할 때 같이)
-    // 댓글 엔티티는 6단계에서 만들 거라 지금은 SQL로 직접 씀
+    // 댓글 엔티티는 댓글 기능에서 만들 거라 지금은 SQL로 직접 씀
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """
             update review_comment

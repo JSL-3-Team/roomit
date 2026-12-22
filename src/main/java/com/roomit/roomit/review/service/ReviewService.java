@@ -29,6 +29,9 @@ public class ReviewService {
     // 이용 종료 후 리뷰를 쓸 수 있는 기간
     private static final int REVIEW_PERIOD_DAYS = 5;
 
+    // 리뷰 작성 후 수정할 수 있는 기간
+    private static final int EDIT_PERIOD_DAYS = 5;
+
     // 최신순 (같은 시각이면 나중에 쓴 것 먼저)
     private static final Sort LATEST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
 
@@ -76,6 +79,32 @@ public class ReviewService {
         } catch (DataIntegrityViolationException e) {
             throw new BusinessException(ReviewErrorCode.REVIEW_ALREADY_EXISTS);
         }
+    }
+
+    // ===== 수정 =====
+
+    // 본인 리뷰 수정 (별점 + 내용), 작성 후 5일 안에만
+    // - 없거나 / 남의 리뷰거나 / 지운 리뷰면 404
+    // - 기간이 지났으면 REVIEW_EDIT_PERIOD_PASSED
+    @Transactional
+    public Review update(Long reviewId, Long memberId, int score, String comment) {
+        OffsetDateTime now = OffsetDateTime.now();
+        OffsetDateTime editableFrom = now.minusDays(EDIT_PERIOD_DAYS);
+
+        int updated = reviewRepository.updateMine(
+                reviewId, memberId, score, normalize(comment), now, editableFrom);
+
+        if (updated == 0) {
+            // 실패 이유 확인: 내 살아 있는 리뷰가 아니면 404, 맞으면 기간이 지난 것
+            reviewRepository.findByIdAndDeletedAtIsNull(reviewId)
+                    .filter(r -> r.getMemberId().equals(memberId))
+                    .orElseThrow(() -> new BusinessException(ReviewErrorCode.REVIEW_NOT_FOUND));
+            throw new BusinessException(ReviewErrorCode.REVIEW_EDIT_PERIOD_PASSED);
+        }
+
+        // 바뀐 내용으로 다시 읽어서 돌려줌 (수정 쿼리가 JPA 메모장을 비워서 DB에서 새로 읽음)
+        return reviewRepository.findById(reviewId)
+                .orElseThrow(() -> new BusinessException(ReviewErrorCode.REVIEW_NOT_FOUND));
     }
 
     // ===== 조회 =====
