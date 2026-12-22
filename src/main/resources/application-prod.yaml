@@ -12,3 +12,11 @@ spring:
       timeout: 3s
       repositories:
         enabled: false
+
+# 운영 환경 이미지 저장소 (AWS S3)
+storage:
+  endpoint: ""
+  region: ${STORAGE_REGION}
+  bucket: ${STORAGE_BUCKET}
+  access-key: ""
+  secret-key: ""
