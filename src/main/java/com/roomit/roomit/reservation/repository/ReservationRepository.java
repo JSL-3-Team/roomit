@@ -4,8 +4,11 @@ import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.service.dto.ReservationState;
 import com.roomit.roomit.reservation.service.dto.ReservedTimeSlot;
+import com.roomit.roomit.space.domain.Space;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -16,6 +19,20 @@ import java.util.Optional;
 
 public interface ReservationRepository extends JpaRepository<Reservation, Long>,
         JpaSpecificationExecutor<Reservation> {
+
+    // 예약 생성 전에 공간(방) 행을 잠그면서 조회 (동시성 제어, 비관적 락)
+    // - SQL: select ... from space where ... for update
+    // - 같은 방을 예약하려는 다른 요청은 이 트랜잭션이 끝날 때까지 기다림
+    //   → 같은 방 예약은 한 명씩 차례로 "겹침 검사 → 저장"을 하게 됨
+    // - 다른 방 예약은 서로 기다리지 않음 (방마다 따로 잠금)
+    // - 팀원 파일(SpaceDataAccess)을 건드리지 않으려고 예약 쪽에 둠
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select s from Space s
+            where s.id = :spaceId
+              and s.deletedAt is null
+            """)
+    Optional<Space> findSpaceForUpdate(@Param("spaceId") Long spaceId);
 
     // 같은 방에서 시간이 겹치고, 시간을 막고 있는 예약이 있는지
     // 시간을 막는 예약 = 확정 또는 (결제 대기이면서 아직 만료 전)
