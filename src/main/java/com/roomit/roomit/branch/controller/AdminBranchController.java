@@ -1,6 +1,7 @@
 package com.roomit.roomit.branch.controller;
 
 import com.roomit.roomit.branch.controller.dto.BranchInfo;
+import com.roomit.roomit.branch.controller.dto.BranchCreateRequest;
 import com.roomit.roomit.branch.controller.dto.BranchStatusUpdateRequest;
 import com.roomit.roomit.branch.controller.dto.BranchUpdateRequest;
 import com.roomit.roomit.branch.service.BranchImageService;
@@ -24,6 +25,15 @@ public class AdminBranchController {
     public AdminBranchController(BranchService branchService, BranchImageService branchImageService) {
         this.branchService = branchService;
         this.branchImageService = branchImageService;
+    }
+
+    // 지점 생성은 전체 관리자만 할 수 있다.
+    @PostMapping
+    public ResponseEntity<ApiResponse<BranchInfo>> createBranch(
+            @Valid @RequestBody BranchCreateRequest request) {
+        BranchInfo data = branchService.createBranch(request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(new ApiResponse<>(HttpStatus.CREATED, "생성에 성공했습니다.", data));
     }
 
     @PostMapping(value = "/{branchId}/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
