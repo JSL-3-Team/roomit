@@ -1,10 +1,12 @@
 package com.roomit.roomit.branch.repository;
 
 import com.roomit.roomit.branch.domain.Branch;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
@@ -12,7 +14,12 @@ import java.util.List;
 
 public interface BranchDataAccess extends JpaRepository<Branch, Long> {
     Optional<Branch> findByIdAndDeletedAtIsNull(Long id);
+    boolean existsByIdAndDeletedAtIsNull(Long id);
     List<Branch> findAllByDeletedAtIsNullOrderByIdAsc();
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from Branch b where b.id = :id and b.deletedAt is null")
+    Optional<Branch> lockActiveBranch(@Param("id") Long id);
 
     // 거리 계산, 예약 가능 공간 존재 여부, 키워드·반경 조건을 DB에서 적용한 뒤 페이지 단위로 가져온다.
     // 좌표 간 거리는 지구 반지름 6,371km를 이용한 구면 거리식으로 계산한다.
