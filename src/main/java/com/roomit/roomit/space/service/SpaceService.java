@@ -91,6 +91,17 @@ public class SpaceService {
         Branch branch = branchDataAccess.findById(branchId)
                 .filter(found -> found.getDeletedAt() == null)
                 .orElseThrow(() -> new BusinessException(SpaceErrorCode.BRANCH_NOT_FOUND));
+        return saveSpace(branch, request);
+    }
+
+    @Transactional
+    public SpaceInfo createSpaceForBranchAdmin(Long branchId, Long memberId, SpaceCreateRequest request) {
+        // JWT에서 얻은 회원 ID가 지점의 담당 관리자와 일치하는지 먼저 확인한다.
+        Branch branch = findBranchAssignedToAdmin(branchId, memberId);
+        return saveSpace(branch, request);
+    }
+
+    private SpaceInfo saveSpace(Branch branch, SpaceCreateRequest request) {
         Space space = Space.create(branch, request.name(), request.capacity(), request.priceHour());
         try {
             return SpaceInfo.from(spaceDataAccess.saveAndFlush(space));
@@ -102,6 +113,22 @@ public class SpaceService {
     @Transactional
     public SpaceInfo updateSpace(Long spaceId, SpaceUpdateRequest request) {
         Space space = findActiveSpace(spaceId);
+        return updateSpace(space, request);
+    }
+
+    @Transactional
+    public SpaceInfo updateSpaceForBranchAdmin(Long branchId, Long spaceId, Long memberId,
+                                               SpaceUpdateRequest request) {
+        // 요청 지점이 관리자 담당 지점인지 확인하고, 공간도 해당 지점에 속하는지 확인한다.
+        findBranchAssignedToAdmin(branchId, memberId);
+        Space space = findActiveSpace(spaceId);
+        if (!space.getBranch().getId().equals(branchId)) {
+            throw new BusinessException(SpaceErrorCode.SPACE_NOT_FOUND);
+        }
+        return updateSpace(space, request);
+    }
+
+    private SpaceInfo updateSpace(Space space, SpaceUpdateRequest request) {
         space.update(request.name(), request.capacity(), request.priceHour(), request.status());
         try {
             return SpaceInfo.from(spaceDataAccess.saveAndFlush(space));
@@ -113,6 +140,26 @@ public class SpaceService {
     @Transactional
     public void deleteSpace(Long spaceId) {
         findActiveSpace(spaceId).delete();
+    }
+
+    @Transactional
+    public void deleteSpaceForBranchAdmin(Long branchId, Long spaceId, Long memberId) {
+        // 다른 지점의 ID를 URL에 넣어 공간을 삭제하지 못하도록 두 관계를 모두 검사한다.
+        findBranchAssignedToAdmin(branchId, memberId);
+        Space space = findActiveSpace(spaceId);
+        if (!space.getBranch().getId().equals(branchId)) {
+            throw new BusinessException(SpaceErrorCode.SPACE_NOT_FOUND);
+        }
+        space.delete();
+    }
+
+    private Branch findBranchAssignedToAdmin(Long branchId, Long memberId) {
+        Branch branch = branchDataAccess.findByIdAndDeletedAtIsNull(branchId)
+                .orElseThrow(() -> new BusinessException(SpaceErrorCode.BRANCH_NOT_FOUND));
+        if (!memberId.equals(branch.getBranchAdminMemberId())) {
+            throw new BusinessException(SpaceErrorCode.BRANCH_ADMIN_ACCESS_DENIED);
+        }
+        return branch;
     }
 
     private Space findActiveSpace(Long spaceId) {
