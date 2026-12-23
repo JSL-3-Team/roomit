@@ -13,7 +13,6 @@ import com.roomit.roomit.reservation.service.dto.ReservationState;
 import com.roomit.roomit.reservation.service.dto.ReservedTimeSlot;
 import com.roomit.roomit.space.domain.Space;
 import com.roomit.roomit.space.domain.SpaceStatus;
-import com.roomit.roomit.space.repository.SpaceDataAccess;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -40,7 +39,6 @@ public class ReservationService {
     private static final LocalTime MIDNIGHT_CLOSE = LocalTime.of(23, 59, 59);
 
     private final ReservationRepository reservationRepository;
-    private final SpaceDataAccess spaceDataAccess;
     private final BranchOperatingHourDataAccess branchOperatingHourDataAccess;
 
     @Transactional
@@ -59,9 +57,10 @@ public class ReservationService {
             throw new BusinessException(ReservationErrorCode.PAST_RESERVATION_TIME);
         }
 
-        // 공간 조회: 없거나 삭제된 공간이면 404
-        // TODO: 동시성 작업 때 락 조회(findByIdForUpdate)로 교체
-        Space space = spaceDataAccess.findByIdAndDeletedAtIsNull(spaceId)
+        // 공간 조회 + 잠금 (동시성 제어): 없거나 삭제된 공간이면 404
+        // 같은 방을 동시에 예약하면 먼저 잠근 요청이 끝날 때까지 나머지는 여기서 기다림
+        // → 아래 "겹침 검사 → 저장"을 한 명씩 하게 되어 같은 시간 예약이 2개 생기지 않음
+        Space space = reservationRepository.findSpaceForUpdate(spaceId)
                 .orElseThrow(() -> new BusinessException(ReservationErrorCode.SPACE_NOT_FOUND));
 
         // 관리자가 막아 둔 방이면 거절
@@ -78,6 +77,7 @@ public class ReservationService {
         validateOperatingHours(space, startAt, endAt);
 
         // 확정 예약, 아직 만료 전인 결제 대기 예약과 겹치면 거절
+        // (잠금을 기다렸다 들어온 요청은 앞 요청이 저장한 예약까지 보고 검사함)
         if (reservationRepository.existsOverlapping(spaceId, startAt, endAt,
                 ReservationStatus.CONFIRMED, ReservationStatus.PENDING_PAYMENT, now)) {
             throw new BusinessException(ReservationErrorCode.RESERVATION_TIME_CONFLICT);

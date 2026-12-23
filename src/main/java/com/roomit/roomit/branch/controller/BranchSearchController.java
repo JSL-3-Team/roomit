@@ -4,6 +4,8 @@ import com.roomit.roomit.branch.controller.dto.BranchPageResponse;
 import com.roomit.roomit.branch.controller.dto.BranchSearchResult;
 import com.roomit.roomit.branch.service.BranchService;
 import com.roomit.roomit.global.response.ApiResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import org.springframework.http.HttpStatus;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Validated
 @RestController
 @RequestMapping("/api/branches/search")
+@Tag(name = "지점 검색", description = "등록된 지점을 키워드, 위치, 예약 가능 여부로 검색하는 API")
 public class BranchSearchController {
     private final BranchService branchService;
 
@@ -25,6 +28,7 @@ public class BranchSearchController {
 
     // 등록된 지점 중에서 검색 조건에 맞는 지점을 찾아 페이지별로 보여준다.
     @GetMapping
+    @Operation(summary = "등록 지점 검색", description = "지점명·주소 키워드, 기준 좌표와 반경, 예약 가능 여부로 검색합니다. 거리순 또는 반경 검색에는 위도와 경도를 함께 입력해야 합니다. 페이지 번호는 0부터 시작하며 페이지 크기는 최대 100입니다.")
     public ApiResponse<BranchPageResponse<BranchSearchResult>> search(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Double latitude,

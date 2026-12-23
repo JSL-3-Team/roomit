@@ -19,6 +19,10 @@ public class Branch {
     @Column(name = "branch_id")
     private Long id;
 
+    // 이 지점을 담당하는 BRANCH_ADMIN 회원 ID. 아직 담당자가 없으면 null.
+    @Column(name = "branch_admin_member_id", unique = true)
+    private Long branchAdminMemberId;
+
     @Column(name = "branch_name", nullable = false, length = 100)
     private String name;
 
@@ -83,6 +87,12 @@ public class Branch {
     // 운영 상태 변경 시 수정 시각도 함께 기록
     public void changeStatus(StoreStatus status) {
         this.status = status;
+        this.updatedAt = OffsetDateTime.now();
+    }
+
+    // 관리자 계정을 배정하거나 null로 해제한다. 역할과 활성 상태 검증은 서비스에서 수행한다.
+    public void assignBranchAdmin(Long memberId) {
+        this.branchAdminMemberId = memberId;
         this.updatedAt = OffsetDateTime.now();
     }
 
