@@ -21,7 +21,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/branch-admin/branches")
-@Tag(name = "지점 관리 (지점 관리자)", description = "지점 관리자와 전체 관리자의 지점 생성 및 사진 등록 API")
+@Tag(name = "지점 관리 (지점 관리자)", description = "지점 관리자와 전체 관리자의 지점 생성 및 사진 등록·삭제 API")
 @SecurityRequirement(name = "bearerAuth")
 public class BranchAdminBranchController {
 
@@ -52,5 +52,15 @@ public class BranchAdminBranchController {
         List<String> images = branchImageService.addImages(branchId, BranchActor.from(jwt), files);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>(HttpStatus.CREATED, "지점 사진을 등록했습니다.", images));
+    }
+
+    // 사진 삭제도 서비스에서 ADMIN이거나 담당 지점 관리자인지 확인한다.
+    @DeleteMapping("/{branchId}/images/{imageId}")
+    public ResponseEntity<Void> deleteImage(
+            @PathVariable Long branchId,
+            @PathVariable Long imageId,
+            @AuthenticationPrincipal Jwt jwt) {
+        branchImageService.deleteImage(branchId, imageId, BranchActor.from(jwt));
+        return ResponseEntity.noContent().build();
     }
 }
