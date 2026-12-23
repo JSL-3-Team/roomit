@@ -5,12 +5,14 @@ import com.roomit.roomit.branch.domain.BranchOperatingHour;
 import com.roomit.roomit.branch.repository.BranchDataAccess;
 import com.roomit.roomit.branch.repository.BranchOperatingHourDataAccess;
 import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.member.repository.MemberRepository;
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.exception.ReservationErrorCode;
 import com.roomit.roomit.space.domain.Space;
 import com.roomit.roomit.space.domain.SpaceStatus;
 import com.roomit.roomit.space.repository.SpaceDataAccess;
+import com.roomit.roomit.support.TestData;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,7 +35,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ReservationServiceCreateTest {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
-    private static final Long MEMBER_ID = 1L;
     private static final int CAPACITY = 4;
     private static final long PRICE_HOUR = 15000L;
     private static final LocalTime OPEN = LocalTime.of(9, 0);
@@ -54,8 +55,14 @@ class ReservationServiceCreateTest {
     private Branch branch;
     private LocalDate tomorrow;
 
+    @Autowired
+    private MemberRepository memberRepository;
+
+    private Long memberId;
+
     @BeforeEach
     void setUp() {
+        memberId = TestData.saveMember(memberRepository);
         // 테스트용 지점 + 월~일 09:00~22:00 영업시간 (테스트 끝나면 되돌려짐)
         branch = saveBranch("테스트 지점");
         for (short day = 1; day <= 7; day++) {
@@ -71,7 +78,7 @@ class ReservationServiceCreateTest {
     void createWithSpacePrice() {
         Space space = saveSpace(branch, "방A");
 
-        Reservation reservation = reservationService.create(MEMBER_ID, space.getId(),
+        Reservation reservation = reservationService.create(memberId, space.getId(),
                 at(14), at(16), 2, null);
 
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.PENDING_PAYMENT);
@@ -84,7 +91,7 @@ class ReservationServiceCreateTest {
     void createWithFullCapacity() {
         Space space = saveSpace(branch, "방B");
 
-        Reservation reservation = reservationService.create(MEMBER_ID, space.getId(),
+        Reservation reservation = reservationService.create(memberId, space.getId(),
                 at(14), at(15), CAPACITY, null);
 
         assertThat(reservation.getHeadcount()).isEqualTo(CAPACITY);
@@ -95,7 +102,7 @@ class ReservationServiceCreateTest {
     void createOverCapacity() {
         Space space = saveSpace(branch, "방C");
 
-        assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
+        assertError(() -> reservationService.create(memberId, space.getId(),
                         at(14), at(15), CAPACITY + 1, null),
                 ReservationErrorCode.HEADCOUNT_EXCEEDED);
     }
@@ -107,7 +114,7 @@ class ReservationServiceCreateTest {
         space.update(space.getName(), CAPACITY, PRICE_HOUR, SpaceStatus.UNAVAILABLE);
         spaceDataAccess.saveAndFlush(space);
 
-        assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
+        assertError(() -> reservationService.create(memberId, space.getId(),
                         at(14), at(15), 2, null),
                 ReservationErrorCode.SPACE_NOT_AVAILABLE);
     }
@@ -119,7 +126,7 @@ class ReservationServiceCreateTest {
         space.delete();
         spaceDataAccess.saveAndFlush(space);
 
-        assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
+        assertError(() -> reservationService.create(memberId, space.getId(),
                         at(14), at(15), 2, null),
                 ReservationErrorCode.SPACE_NOT_FOUND);
     }
@@ -127,7 +134,7 @@ class ReservationServiceCreateTest {
     @Test
     @DisplayName("없는 방 -> SPACE_NOT_FOUND")
     void createNotFoundSpace() {
-        assertError(() -> reservationService.create(MEMBER_ID, 999_999_999L,
+        assertError(() -> reservationService.create(memberId, 999_999_999L,
                         at(14), at(15), 2, null),
                 ReservationErrorCode.SPACE_NOT_FOUND);
     }
@@ -139,7 +146,7 @@ class ReservationServiceCreateTest {
     void endsExactlyAtClose() {
         Space space = saveSpace(branch, "방F");
 
-        Reservation reservation = reservationService.create(MEMBER_ID, space.getId(),
+        Reservation reservation = reservationService.create(memberId, space.getId(),
                 at(21), at(22), 2, null);
 
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.PENDING_PAYMENT);
@@ -150,7 +157,7 @@ class ReservationServiceCreateTest {
     void startsBeforeOpen() {
         Space space = saveSpace(branch, "방G");
 
-        assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
+        assertError(() -> reservationService.create(memberId, space.getId(),
                         at(8), at(10), 2, null),
                 ReservationErrorCode.OUTSIDE_OPERATING_HOURS);
     }
@@ -160,7 +167,7 @@ class ReservationServiceCreateTest {
     void endsAfterClose() {
         Space space = saveSpace(branch, "방H");
 
-        assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
+        assertError(() -> reservationService.create(memberId, space.getId(),
                         at(21), at(23), 2, null),
                 ReservationErrorCode.OUTSIDE_OPERATING_HOURS);
     }
@@ -171,7 +178,7 @@ class ReservationServiceCreateTest {
         Space space = saveSpace(branch, "방I");
         setHours(tomorrow, null, null, true);   // 내일 요일을 휴무로
 
-        assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
+        assertError(() -> reservationService.create(memberId, space.getId(),
                         at(14), at(15), 2, null),
                 ReservationErrorCode.BRANCH_CLOSED_DAY);
     }
@@ -182,7 +189,7 @@ class ReservationServiceCreateTest {
         Branch emptyBranch = saveBranch("영업시간 없는 지점");
         Space space = saveSpace(emptyBranch, "방J");
 
-        assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
+        assertError(() -> reservationService.create(memberId, space.getId(),
                         at(14), at(15), 2, null),
                 ReservationErrorCode.BRANCH_CLOSED_DAY);
     }
@@ -193,7 +200,7 @@ class ReservationServiceCreateTest {
         Space space = saveSpace(branch, "방K");
         setHours(tomorrow, OPEN, LocalTime.of(23, 59, 59), false);
 
-        Reservation reservation = reservationService.create(MEMBER_ID, space.getId(),
+        Reservation reservation = reservationService.create(memberId, space.getId(),
                 at(23), midnight(), 2, null);
 
         assertThat(reservation.getTotalPrice()).isEqualTo(PRICE_HOUR);   // 정확히 1시간
@@ -204,7 +211,7 @@ class ReservationServiceCreateTest {
     void midnightButClosesEarlier() {
         Space space = saveSpace(branch, "방L");
 
-        assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
+        assertError(() -> reservationService.create(memberId, space.getId(),
                         at(23), midnight(), 2, null),
                 ReservationErrorCode.OUTSIDE_OPERATING_HOURS);
     }
@@ -215,7 +222,7 @@ class ReservationServiceCreateTest {
         Space space = saveSpace(branch, "방M");
         setHours(tomorrow, OPEN, LocalTime.of(23, 59, 59), false);
 
-        assertError(() -> reservationService.create(MEMBER_ID, space.getId(),
+        assertError(() -> reservationService.create(memberId, space.getId(),
                         at(23), midnight().plusHours(1), 2, null),
                 ReservationErrorCode.OUTSIDE_OPERATING_HOURS);
     }

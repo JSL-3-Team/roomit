@@ -1,12 +1,17 @@
 package com.roomit.roomit.reservation.service;
 
+import com.roomit.roomit.branch.repository.BranchDataAccess;
 import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.member.repository.MemberRepository;
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.exception.ReservationErrorCode;
 import com.roomit.roomit.reservation.repository.ReservationRepository;
+import com.roomit.roomit.space.repository.SpaceDataAccess;
+import com.roomit.roomit.support.TestData;
 import jakarta.persistence.EntityManager;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,9 +29,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Transactional   // 테스트가 끝나면 DB 변경을 전부 되돌림
 class ReservationServiceCancelTest {
 
-    private static final Long MEMBER_ID = 1L;
-    private static final Long OTHER_MEMBER_ID = 2L;
-
     @Autowired
     private ReservationService reservationService;
 
@@ -36,6 +38,26 @@ class ReservationServiceCancelTest {
     @Autowired
     private EntityManager entityManager;
 
+    @Autowired
+    private MemberRepository memberRepository;
+
+    @Autowired
+    private BranchDataAccess branchDataAccess;
+
+    @Autowired
+    private SpaceDataAccess spaceDataAccess;
+
+    private Long memberId;
+    private Long otherMemberId;
+    private Long spaceId;
+
+    @BeforeEach
+    void setUp() {
+        memberId = TestData.saveMember(memberRepository);
+        otherMemberId = TestData.saveMember(memberRepository);
+        spaceId = TestData.saveSpace(branchDataAccess, spaceDataAccess).getId();
+    }
+
     // ===== 사용자 취소 =====
 
     @Test
@@ -43,7 +65,7 @@ class ReservationServiceCancelTest {
     void cancelMyPending() {
         Long id = saveTomorrow();
 
-        reservationService.cancelMyReservation(id, MEMBER_ID);
+        reservationService.cancelMyReservation(id, memberId);
 
         Reservation reservation = reload(id);
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CANCELED);
@@ -55,7 +77,7 @@ class ReservationServiceCancelTest {
     void cancelOthers() {
         Long id = saveTomorrow();
 
-        assertError(() -> reservationService.cancelMyReservation(id, OTHER_MEMBER_ID),
+        assertError(() -> reservationService.cancelMyReservation(id, otherMemberId),
                 ReservationErrorCode.RESERVATION_NOT_FOUND);
         assertThat(reload(id).getStatus()).isEqualTo(ReservationStatus.PENDING_PAYMENT);
     }
@@ -64,9 +86,9 @@ class ReservationServiceCancelTest {
     @DisplayName("사용자: 이미 취소된 예약 -> RESERVATION_ALREADY_CANCELED")
     void cancelTwice() {
         Long id = saveTomorrow();
-        reservationService.cancelMyReservation(id, MEMBER_ID);
+        reservationService.cancelMyReservation(id, memberId);
 
-        assertError(() -> reservationService.cancelMyReservation(id, MEMBER_ID),
+        assertError(() -> reservationService.cancelMyReservation(id, memberId),
                 ReservationErrorCode.RESERVATION_ALREADY_CANCELED);
     }
 
@@ -76,7 +98,7 @@ class ReservationServiceCancelTest {
         Long id = saveTomorrow();
         reservationService.confirm(id);
 
-        assertError(() -> reservationService.cancelMyReservation(id, MEMBER_ID),
+        assertError(() -> reservationService.cancelMyReservation(id, memberId),
                 ReservationErrorCode.RESERVATION_REFUND_REQUIRED);
         assertThat(reload(id).getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
     }
@@ -89,7 +111,7 @@ class ReservationServiceCancelTest {
         reservationRepository.expireOverdue(ReservationStatus.PENDING_PAYMENT,
                 ReservationStatus.EXPIRED, OffsetDateTime.now().plusMinutes(11));
 
-        assertError(() -> reservationService.cancelMyReservation(id, MEMBER_ID),
+        assertError(() -> reservationService.cancelMyReservation(id, memberId),
                 ReservationErrorCode.RESERVATION_EXPIRED);
     }
 
@@ -101,7 +123,7 @@ class ReservationServiceCancelTest {
                 .minusHours(1).truncatedTo(ChronoUnit.HOURS);
         Long id = save(startAt);
 
-        assertError(() -> reservationService.cancelMyReservation(id, MEMBER_ID),
+        assertError(() -> reservationService.cancelMyReservation(id, memberId),
                 ReservationErrorCode.CANCEL_PERIOD_PASSED);
     }
 
@@ -197,7 +219,7 @@ class ReservationServiceCancelTest {
 
     private Long save(OffsetDateTime startAt) {
         Reservation saved = reservationRepository.save(Reservation.createPending(
-                MEMBER_ID, 1L, startAt, startAt.plusHours(1), 2, "cancel 테스트", 10000L, 10000L));
+                memberId, spaceId, startAt, startAt.plusHours(1), 2, "cancel 테스트", 10000L, 10000L));
         return saved.getId();
     }
 

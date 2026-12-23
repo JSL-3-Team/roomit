@@ -5,9 +5,11 @@ import com.roomit.roomit.branch.domain.BranchOperatingHour;
 import com.roomit.roomit.branch.repository.BranchDataAccess;
 import com.roomit.roomit.branch.repository.BranchOperatingHourDataAccess;
 import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.member.repository.MemberRepository;
 import com.roomit.roomit.reservation.exception.ReservationErrorCode;
 import com.roomit.roomit.space.domain.Space;
 import com.roomit.roomit.space.repository.SpaceDataAccess;
+import com.roomit.roomit.support.TestData;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -39,7 +41,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ReservationConcurrencyTest {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
-    private static final Long MEMBER_ID = 1L;
     private static final int THREADS = 10;   // 동시에 예약하는 사람 수 (DB 연결 기본 개수 10개에 맞춤)
 
     @Autowired
@@ -61,8 +62,14 @@ class ReservationConcurrencyTest {
     private final List<Long> spaceIds = new ArrayList<>();
     private LocalDate tomorrow;
 
+    @Autowired
+    private MemberRepository memberRepository;
+
+    private Long memberId;
+
     @BeforeEach
     void setUp() {
+        memberId = TestData.saveMember(memberRepository);
         // 테스트용 지점 + 월~일 09:00~22:00 영업시간 (진짜로 저장됨 → @AfterEach에서 지움)
         branch = branchDataAccess.save(Branch.create("동시성 테스트 지점", "서울시 테스트구",
                 null, new BigDecimal("37.5000000"), new BigDecimal("127.0000000")));
@@ -75,13 +82,14 @@ class ReservationConcurrencyTest {
 
     @AfterEach
     void tearDown() {
-        // 만든 순서의 반대로 지움 (예약 → 방 → 영업시간 → 지점)
+        // 만든 순서의 반대로 지움 (예약 → 방 → 영업시간 → 지점 → 회원)
         for (Long spaceId : spaceIds) {
             jdbcTemplate.update("delete from reservation where space_id = ?", spaceId);
             jdbcTemplate.update("delete from space where space_id = ?", spaceId);
         }
         jdbcTemplate.update("delete from branch_operating_hour where branch_id = ?", branch.getId());
         jdbcTemplate.update("delete from branch where branch_id = ?", branch.getId());
+        jdbcTemplate.update("delete from member where member_id = ?", memberId);
     }
 
     @Test
@@ -90,7 +98,7 @@ class ReservationConcurrencyTest {
         Long spaceId = saveSpace("방A");
 
         Result result = runAtOnce(THREADS, i -> reservationService.create(
-                MEMBER_ID, spaceId, at(19), at(21), 2, null));
+                memberId, spaceId, at(19), at(21), 2, null));
 
         assertThat(result.success.get()).isEqualTo(1);
         assertThat(result.conflict.get()).isEqualTo(THREADS - 1);
@@ -106,7 +114,7 @@ class ReservationConcurrencyTest {
         // 짝수 번째 사람은 19~21시, 홀수 번째 사람은 20~22시 (20~21시가 겹침)
         Result result = runAtOnce(THREADS, i -> {
             int start = (i % 2 == 0) ? 19 : 20;
-            reservationService.create(MEMBER_ID, spaceId, at(start), at(start + 2), 2, null);
+            reservationService.create(memberId, spaceId, at(start), at(start + 2), 2, null);
         });
 
         assertThat(result.success.get()).isEqualTo(1);
@@ -124,7 +132,7 @@ class ReservationConcurrencyTest {
         }
 
         Result result = runAtOnce(THREADS, i -> reservationService.create(
-                MEMBER_ID, rooms.get(i), at(19), at(21), 2, null));
+                memberId, rooms.get(i), at(19), at(21), 2, null));
 
         assertThat(result.success.get()).isEqualTo(THREADS);
         assertThat(result.conflict.get()).isZero();

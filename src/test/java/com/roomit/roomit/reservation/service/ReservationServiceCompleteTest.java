@@ -1,9 +1,14 @@
 package com.roomit.roomit.reservation.service;
 
+import com.roomit.roomit.branch.repository.BranchDataAccess;
+import com.roomit.roomit.member.repository.MemberRepository;
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.repository.ReservationRepository;
+import com.roomit.roomit.space.repository.SpaceDataAccess;
+import com.roomit.roomit.support.TestData;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +33,24 @@ class ReservationServiceCompleteTest {
 
     @Autowired
     private EntityManager entityManager;
+
+    @Autowired
+    private MemberRepository memberRepository;
+
+    @Autowired
+    private BranchDataAccess branchDataAccess;
+
+    @Autowired
+    private SpaceDataAccess spaceDataAccess;
+
+    private Long memberId;
+    private Long spaceId;
+
+    @BeforeEach
+    void setUp() {
+        memberId = TestData.saveMember(memberRepository);
+        spaceId = TestData.saveSpace(branchDataAccess, spaceDataAccess).getId();
+    }
 
     @Test
     @DisplayName("이용 시간이 끝난 확정 예약 -> COMPLETED")
@@ -98,7 +121,7 @@ class ReservationServiceCompleteTest {
     // 결제 대기 예약 저장 (1시간짜리)
     private Long savePending(OffsetDateTime startAt) {
         Reservation saved = reservationRepository.save(Reservation.createPending(
-                1L, 1L, startAt, startAt.plusHours(1), 2, "complete 테스트", 10000L, 10000L));
+                memberId, spaceId, startAt, startAt.plusHours(1), 2, "complete 테스트", 10000L, 10000L));
         return saved.getId();
     }
 
