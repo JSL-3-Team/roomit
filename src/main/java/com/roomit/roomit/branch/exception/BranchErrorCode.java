@@ -18,7 +18,7 @@ public enum BranchErrorCode implements ErrorCode {
     INVALID_HOLIDAY_RANGE(HttpStatus.BAD_REQUEST, "휴무일 조회 기간이 올바르지 않습니다."),
     HOLIDAY_ALREADY_EXISTS(HttpStatus.CONFLICT, "해당 날짜는 이미 휴무일로 등록되어 있습니다."),
     HOLIDAY_NOT_FOUND(HttpStatus.NOT_FOUND, "휴무일을 찾을 수 없습니다."),
-    BRANCH_ADMIN_REQUIRED(HttpStatus.FORBIDDEN, "해당 지점의 지점 관리자만 휴무일을 관리할 수 있습니다.");
+    BRANCH_ADMIN_REQUIRED(HttpStatus.FORBIDDEN, "해당 지점의 지점 관리자만 관리할 수 있습니다.");
 
     private final HttpStatus status;
     private final String message;

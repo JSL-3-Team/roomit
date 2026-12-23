@@ -52,7 +52,7 @@ BranchService {
                 .toList();
     }
 
-    public BranchInfo createBranch(BranchCreateRequest request) {
+    public BranchInfo createBranch(Long branchAdminMemberId, BranchCreateRequest request) {
         // 등록 요청에는 좌표 대신 주소를 받고, 카카오에서 조회한 좌표를 저장
         KakaoLocalClient.Coordinates coordinates = kakaoLocalClient.findCoordinates(request.address());
         Branch branch = Branch.create(
@@ -62,6 +62,8 @@ BranchService {
                 coordinates.latitude(),
                 coordinates.longitude()
         );
+        // 지점 등록자 본인을 담당자로 저장해 이후 사진·운영 관리 권한의 기준으로 사용한다.
+        branch.assignBranchAdmin(branchAdminMemberId);
         return BranchInfo.from(branchDataAccess.save(branch), List.of());
     }
 
