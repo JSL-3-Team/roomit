@@ -30,7 +30,7 @@ public class BranchImageService {
     private final ImageStorageService storage;
 
     @Transactional
-    public List<String> addImages(Long branchId, List<MultipartFile> files) {
+    public List<String> addImages(Long branchId, BranchActor actor, List<MultipartFile> files) {
         if (files.isEmpty()) {
             throw new BusinessException(BranchErrorCode.INVALID_BRANCH_IMAGE);
         }
@@ -40,8 +40,12 @@ public class BranchImageService {
                 .toList();
 
         // 같은 지점에 사진을 동시에 추가해도 정렬 순서가 겹치지 않도록 한다.
-        branches.lockActiveBranch(branchId)
+        var branch = branches.lockActiveBranch(branchId)
                 .orElseThrow(() -> new BusinessException(BranchErrorCode.BRANCH_NOT_FOUND));
+        // branchId만으로 업로드를 허용하지 않고, 토큰 회원이 ADMIN이거나 실제 담당자인지 확인한다.
+        if (!actor.canManage(branch)) {
+            throw new BusinessException(BranchErrorCode.BRANCH_ADMIN_REQUIRED);
+        }
         List<BranchImage> existing = images.findByBranchIdOrderBySortOrderAscIdAsc(branchId);
         int sortOrder = existing.isEmpty() ? 0 : existing.getLast().getSortOrder() + 1;
 

@@ -13,6 +13,11 @@ import com.roomit.roomit.branch.repository.BranchSearchProjection;
 import com.roomit.roomit.branch.domain.StoreStatus;
 import com.roomit.roomit.branch.controller.dto.BranchSearchResult;
 import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.member.domain.MemberRole;
+import com.roomit.roomit.member.domain.MemberState;
+import com.roomit.roomit.member.repository.MemberRepository;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -20,21 +25,28 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
 public class
 BranchService {
 
+    // schema.sql로 만든 DB와 migration을 적용한 DB는 제약 조건 이름이 다르다.
+    private static final Set<String> BRANCH_ADMIN_UNIQUE_CONSTRAINTS =
+            Set.of("branch_branch_admin_member_id_key", "uk_branch_admin_member_id");
+
     private final BranchDataAccess branchDataAccess;
     private final KakaoLocalClient kakaoLocalClient;
     private final BranchImageRepository branchImages;
+    private final MemberRepository memberRepository;
 
     public BranchService(BranchDataAccess branchDataAccess, KakaoLocalClient kakaoLocalClient,
-                         BranchImageRepository branchImages) {
+                         BranchImageRepository branchImages, MemberRepository memberRepository) {
         this.branchDataAccess = branchDataAccess;
         this.kakaoLocalClient = kakaoLocalClient;
         this.branchImages = branchImages;
+        this.memberRepository = memberRepository;
     }
 
     public List<BranchInfo> getBranches(){
@@ -52,7 +64,7 @@ BranchService {
                 .toList();
     }
 
-    public BranchInfo createBranch(BranchCreateRequest request) {
+    public BranchInfo createBranch(BranchActor actor, BranchCreateRequest request) {
         // 등록 요청에는 좌표 대신 주소를 받고, 카카오에서 조회한 좌표를 저장
         KakaoLocalClient.Coordinates coordinates = kakaoLocalClient.findCoordinates(request.address());
         Branch branch = Branch.create(
@@ -62,7 +74,11 @@ BranchService {
                 coordinates.latitude(),
                 coordinates.longitude()
         );
-        return BranchInfo.from(branchDataAccess.save(branch), List.of());
+        // 지점 관리자가 등록하면 본인을 담당자로 저장한다. ADMIN은 여러 지점을 등록할 수 있도록 미지정으로 둔다.
+        if (!actor.admin()) {
+            branch.assignBranchAdmin(actor.memberId());
+        }
+        return BranchInfo.from(saveWithBranchAdmin(branch), List.of());
     }
 
     public BranchInfo getBranch(Long branchId){
@@ -84,6 +100,21 @@ BranchService {
         Branch branch = findActiveBranch(branchId);
         branch.changeStatus(status);
         return withImages(branch);
+    }
+
+    // ADMIN이 지점 담당자를 지정한다. memberId가 null이면 지정을 해제한다.
+    // 활성 상태의 BRANCH_ADMIN 회원만 담당자가 될 수 있다.
+    @Transactional
+    public void changeBranchAdmin(Long branchId, Long memberId) {
+        Branch branch = findActiveBranch(branchId);
+        if (memberId != null) {
+            memberRepository.findById(memberId)
+                    .filter(member -> member.getState() == MemberState.ACTIVE
+                            && member.getRole() == MemberRole.BRANCH_ADMIN)
+                    .orElseThrow(() -> new BusinessException(BranchErrorCode.INVALID_BRANCH_ADMIN_MEMBER));
+        }
+        branch.assignBranchAdmin(memberId);
+        saveWithBranchAdmin(branch);
     }
 
     @Transactional
@@ -114,6 +145,22 @@ BranchService {
         return result.map(item -> new BranchSearchResult(item.getId(), item.getName(), item.getAddress(),
                 item.getPhoneNumber(), item.getLatitude(), item.getLongitude(), item.getStatus(),
                 item.getDistanceKm(), Boolean.TRUE.equals(item.getReservationAvailable())));
+    }
+
+    // 한 회원은 한 지점만 담당할 수 있다. DB UNIQUE 위반을 안내 가능한 오류로 바꾼다.
+    private Branch saveWithBranchAdmin(Branch branch) {
+        try {
+            return branchDataAccess.saveAndFlush(branch);
+        } catch (DataIntegrityViolationException exception) {
+            for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ConstraintViolationException violation
+                        && violation.getConstraintName() != null
+                        && BRANCH_ADMIN_UNIQUE_CONSTRAINTS.contains(violation.getConstraintName())) {
+                    throw new BusinessException(BranchErrorCode.BRANCH_ADMIN_ALREADY_ASSIGNED);
+                }
+            }
+            throw exception;
+        }
     }
 
     private BranchInfo withImages(Branch branch) {

@@ -34,8 +34,8 @@ public class BranchHolidayService {
     }
 
     @Transactional
-    public BranchHolidayInfo create(Long branchId, Long memberId, BranchHolidayCreateRequest request) {
-        Branch branch = requireAssignedAdmin(branchId, memberId);
+    public BranchHolidayInfo create(Long branchId, BranchActor actor, BranchHolidayCreateRequest request) {
+        Branch branch = requireManageable(branchId, actor);
         if (holidayRepository.existsByBranch_IdAndHolidayDate(branchId, request.date())) {
             throw new BusinessException(BranchErrorCode.HOLIDAY_ALREADY_EXISTS);
         }
@@ -49,16 +49,17 @@ public class BranchHolidayService {
     }
 
     @Transactional
-    public void delete(Long branchId, Long holidayId, Long memberId) {
-        requireAssignedAdmin(branchId, memberId);
+    public void delete(Long branchId, Long holidayId, BranchActor actor) {
+        requireManageable(branchId, actor);
         BranchHoliday holiday = holidayRepository.findByIdAndBranch_Id(holidayId, branchId)
                 .orElseThrow(() -> new BusinessException(BranchErrorCode.HOLIDAY_NOT_FOUND));
         holidayRepository.delete(holiday);
     }
 
-    private Branch requireAssignedAdmin(Long branchId, Long memberId) {
+    // ADMIN이거나 담당 지점 관리자일 때만 휴무일을 등록·삭제할 수 있다.
+    private Branch requireManageable(Long branchId, BranchActor actor) {
         Branch branch = findActiveBranch(branchId);
-        if (!branch.isManagedBy(memberId)) {
+        if (!actor.canManage(branch)) {
             throw new BusinessException(BranchErrorCode.BRANCH_ADMIN_REQUIRED);
         }
         return branch;

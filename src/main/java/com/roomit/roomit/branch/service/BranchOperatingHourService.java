@@ -32,11 +32,11 @@ public class BranchOperatingHourService {
     }
 
     @Transactional
-    public BranchOperatingHourInfo saveOperatingHours(Long branchId, Long memberId,
+    public BranchOperatingHourInfo saveOperatingHours(Long branchId, BranchActor actor,
                                                        BranchOperatingHourRequest request) {
         Branch branch = findActiveBranch(branchId);
-        // 지점 관리자는 본인에게 배정된 지점의 운영시간만 변경할 수 있다.
-        if (!branch.isManagedBy(memberId)) {
+        // ADMIN은 모든 지점, 지점 관리자는 본인에게 배정된 지점의 운영시간만 변경할 수 있다.
+        if (!actor.canManage(branch)) {
             throw new BusinessException(BranchErrorCode.BRANCH_ADMIN_REQUIRED);
         }
         validateHours(request);
