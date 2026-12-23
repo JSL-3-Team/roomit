@@ -1,14 +1,19 @@
 package com.roomit.roomit.review.service;
 
+import com.roomit.roomit.branch.repository.BranchDataAccess;
 import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.member.repository.MemberRepository;
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.repository.ReservationRepository;
 import com.roomit.roomit.reservation.service.ReservationService;
 import com.roomit.roomit.review.domain.Review;
 import com.roomit.roomit.review.exception.ReviewErrorCode;
 import com.roomit.roomit.review.repository.ReviewRepository;
+import com.roomit.roomit.space.repository.SpaceDataAccess;
+import com.roomit.roomit.support.TestData;
 import jakarta.persistence.EntityManager;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,10 +31,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Transactional   // 테스트가 끝나면 DB 변경을 전부 되돌림
 class ReviewServiceUpdateTest {
 
-    private static final Long MEMBER_ID = 1L;
-    private static final Long OTHER_MEMBER_ID = 2L;
-    private static final Long SPACE_ID = 1L;
-
     @Autowired
     private ReviewService reviewService;
 
@@ -45,6 +46,26 @@ class ReviewServiceUpdateTest {
     @Autowired
     private EntityManager entityManager;
 
+    @Autowired
+    private MemberRepository memberRepository;
+
+    @Autowired
+    private BranchDataAccess branchDataAccess;
+
+    @Autowired
+    private SpaceDataAccess spaceDataAccess;
+
+    private Long memberId;
+    private Long otherMemberId;
+    private Long spaceId;
+
+    @BeforeEach
+    void setUp() {
+        memberId = TestData.saveMember(memberRepository);
+        otherMemberId = TestData.saveMember(memberRepository);
+        spaceId = TestData.saveSpace(branchDataAccess, spaceDataAccess).getId();
+    }
+
     // ===== 성공 =====
 
     @Test
@@ -52,7 +73,7 @@ class ReviewServiceUpdateTest {
     void updateMine() {
         Long reviewId = saveReview(2, "별로였어요");
 
-        Review returned = reviewService.update(reviewId, MEMBER_ID, 5, "  다시 가 보니 좋았어요  ");
+        Review returned = reviewService.update(reviewId, memberId, 5, "  다시 가 보니 좋았어요  ");
 
         // 돌려받은 값
         assertThat(returned.getScore()).isEqualTo(5);
@@ -71,7 +92,7 @@ class ReviewServiceUpdateTest {
     void updateWithBlankComment() {
         Long reviewId = saveReview(3, "원래 내용");
 
-        reviewService.update(reviewId, MEMBER_ID, 4, "   ");
+        reviewService.update(reviewId, memberId, 4, "   ");
 
         Review saved = reload(reviewId);
         assertThat(saved.getScore()).isEqualTo(4);
@@ -84,7 +105,7 @@ class ReviewServiceUpdateTest {
         Long reviewId = saveReview(3, "원래 내용");
         setCreatedAt(reviewId, OffsetDateTime.now().minusDays(4));
 
-        reviewService.update(reviewId, MEMBER_ID, 1, "4일 뒤 수정");
+        reviewService.update(reviewId, memberId, 1, "4일 뒤 수정");
 
         assertThat(reload(reviewId).getScore()).isEqualTo(1);
     }
@@ -94,8 +115,8 @@ class ReviewServiceUpdateTest {
     void updateTwice() {
         Long reviewId = saveReview(3, "처음");
 
-        reviewService.update(reviewId, MEMBER_ID, 4, "두 번째");
-        reviewService.update(reviewId, MEMBER_ID, 5, "세 번째");
+        reviewService.update(reviewId, memberId, 4, "두 번째");
+        reviewService.update(reviewId, memberId, 5, "세 번째");
 
         Review saved = reload(reviewId);
         assertThat(saved.getScore()).isEqualTo(5);
@@ -110,7 +131,7 @@ class ReviewServiceUpdateTest {
         Long reviewId = saveReview(3, "원래 내용");
         setCreatedAt(reviewId, OffsetDateTime.now().minusDays(6));
 
-        assertError(() -> reviewService.update(reviewId, MEMBER_ID, 5, "너무 늦음"),
+        assertError(() -> reviewService.update(reviewId, memberId, 5, "너무 늦음"),
                 ReviewErrorCode.REVIEW_EDIT_PERIOD_PASSED);
 
         Review saved = reload(reviewId);
@@ -123,7 +144,7 @@ class ReviewServiceUpdateTest {
     void updateOthers() {
         Long reviewId = saveReview(3, "원래 내용");
 
-        assertError(() -> reviewService.update(reviewId, OTHER_MEMBER_ID, 1, "남의 리뷰"),
+        assertError(() -> reviewService.update(reviewId, otherMemberId, 1, "남의 리뷰"),
                 ReviewErrorCode.REVIEW_NOT_FOUND);
 
         Review saved = reload(reviewId);
@@ -138,14 +159,14 @@ class ReviewServiceUpdateTest {
         setCreatedAt(reviewId, OffsetDateTime.now().minusDays(6));
 
         // 남의 리뷰는 기간 정보도 알려 주지 않음 (없는 것처럼)
-        assertError(() -> reviewService.update(reviewId, OTHER_MEMBER_ID, 1, "남의 리뷰"),
+        assertError(() -> reviewService.update(reviewId, otherMemberId, 1, "남의 리뷰"),
                 ReviewErrorCode.REVIEW_NOT_FOUND);
     }
 
     @Test
     @DisplayName("없는 리뷰 수정 -> REVIEW_NOT_FOUND")
     void updateNotFound() {
-        assertError(() -> reviewService.update(999_999_999L, MEMBER_ID, 5, "없는 리뷰"),
+        assertError(() -> reviewService.update(999_999_999L, memberId, 5, "없는 리뷰"),
                 ReviewErrorCode.REVIEW_NOT_FOUND);
     }
 
@@ -153,9 +174,9 @@ class ReviewServiceUpdateTest {
     @DisplayName("지운 리뷰 수정 -> REVIEW_NOT_FOUND")
     void updateDeleted() {
         Long reviewId = saveReview(3, "지울 리뷰");
-        reviewService.deleteMyReview(reviewId, MEMBER_ID);
+        reviewService.deleteMyReview(reviewId, memberId);
 
-        assertError(() -> reviewService.update(reviewId, MEMBER_ID, 5, "지운 뒤 수정"),
+        assertError(() -> reviewService.update(reviewId, memberId, 5, "지운 뒤 수정"),
                 ReviewErrorCode.REVIEW_NOT_FOUND);
     }
 
@@ -164,7 +185,7 @@ class ReviewServiceUpdateTest {
     // 어제 끝난 확정 예약에 리뷰 하나 작성
     private Long saveReview(int score, String comment) {
         Long reservationId = saveConfirmed(daysAgo(1));
-        return reviewService.create(MEMBER_ID, reservationId, score, comment).getId();
+        return reviewService.create(memberId, reservationId, score, comment).getId();
     }
 
     // n일 전 정각 시작
@@ -176,7 +197,7 @@ class ReviewServiceUpdateTest {
     // 확정 예약 저장 (결제 대기로 만든 뒤 confirm)
     private Long saveConfirmed(OffsetDateTime startAt) {
         Reservation saved = reservationRepository.save(Reservation.createPending(
-                MEMBER_ID, SPACE_ID, startAt, startAt.plusHours(1), 2, "review 테스트", 10000L, 10000L));
+                memberId, spaceId, startAt, startAt.plusHours(1), 2, "review 테스트", 10000L, 10000L));
         reservationService.confirm(saved.getId());
         // confirm은 JPA 메모장을 안 비우므로 DB에서 다시 읽도록 비워 줌
         entityManager.clear();

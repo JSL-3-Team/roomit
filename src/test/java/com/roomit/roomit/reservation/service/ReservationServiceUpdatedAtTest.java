@@ -1,9 +1,14 @@
 package com.roomit.roomit.reservation.service;
 
+import com.roomit.roomit.branch.repository.BranchDataAccess;
+import com.roomit.roomit.member.repository.MemberRepository;
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.repository.ReservationRepository;
+import com.roomit.roomit.space.repository.SpaceDataAccess;
+import com.roomit.roomit.support.TestData;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,8 +25,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Transactional   // 테스트가 끝나면 DB 변경을 전부 되돌림
 class ReservationServiceUpdatedAtTest {
 
-    private static final Long MEMBER_ID = 1L;
-
     @Autowired
     private ReservationService reservationService;
 
@@ -30,6 +33,24 @@ class ReservationServiceUpdatedAtTest {
 
     @Autowired
     private EntityManager entityManager;
+
+    @Autowired
+    private MemberRepository memberRepository;
+
+    @Autowired
+    private BranchDataAccess branchDataAccess;
+
+    @Autowired
+    private SpaceDataAccess spaceDataAccess;
+
+    private Long memberId;
+    private Long spaceId;
+
+    @BeforeEach
+    void setUp() {
+        memberId = TestData.saveMember(memberRepository);
+        spaceId = TestData.saveSpace(branchDataAccess, spaceDataAccess).getId();
+    }
 
     @Test
     @DisplayName("예약을 만들면 updatedAt이 채워짐 (@UpdateTimestamp)")
@@ -57,7 +78,7 @@ class ReservationServiceUpdatedAtTest {
     void updatedOnCancel() {
         Long id = savePending(tomorrow());
 
-        reservationService.cancelMyReservation(id, MEMBER_ID);
+        reservationService.cancelMyReservation(id, memberId);
 
         Reservation reservation = reload(id);
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CANCELED);
@@ -106,7 +127,7 @@ class ReservationServiceUpdatedAtTest {
     // 결제 대기 예약 저장 (1시간짜리)
     private Long savePending(OffsetDateTime startAt) {
         Reservation saved = reservationRepository.saveAndFlush(Reservation.createPending(
-                MEMBER_ID, 1L, startAt, startAt.plusHours(1), 2, "updatedAt 테스트", 10000L, 10000L));
+                memberId, spaceId, startAt, startAt.plusHours(1), 2, "updatedAt 테스트", 10000L, 10000L));
         return saved.getId();
     }
 

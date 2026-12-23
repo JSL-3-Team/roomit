@@ -2,12 +2,14 @@ package com.roomit.roomit.reservation.service;
 
 import com.roomit.roomit.branch.domain.Branch;
 import com.roomit.roomit.branch.repository.BranchDataAccess;
+import com.roomit.roomit.member.repository.MemberRepository;
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.repository.ReservationRepository;
 import com.roomit.roomit.reservation.service.dto.ReservedTimeSlot;
 import com.roomit.roomit.space.domain.Space;
 import com.roomit.roomit.space.repository.SpaceDataAccess;
+import com.roomit.roomit.support.TestData;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,7 +31,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ReservationServiceReservedTimeTest {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
-    private static final Long MEMBER_ID = 1L;
 
     @Autowired
     private ReservationService reservationService;
@@ -46,8 +47,14 @@ class ReservationServiceReservedTimeTest {
     private Space space;
     private Space otherSpace;
 
+    @Autowired
+    private MemberRepository memberRepository;
+
+    private Long memberId;
+
     @BeforeEach
     void setUp() {
+        memberId = TestData.saveMember(memberRepository);
         // 테스트용 지점과 방 (DB에 원래 있던 예약과 섞이지 않게)
         Branch branch = branchDataAccess.save(Branch.create("예약시간 테스트 지점", "서울시 테스트구",
                 null, new BigDecimal("37.5000000"), new BigDecimal("127.0000000")));
@@ -84,7 +91,7 @@ class ReservationServiceReservedTimeTest {
     void excludesCanceledAndExpired() {
         savePending(space, daysLater(1, 10));
         Long canceled = savePending(space, daysLater(1, 12));
-        reservationService.cancelMyReservation(canceled, MEMBER_ID);         // 취소 -> 제외
+        reservationService.cancelMyReservation(canceled, memberId);         // 취소 -> 제외
         savePending(space, daysLater(1, 14));
         reservationRepository.expireOverdue(ReservationStatus.PENDING_PAYMENT,
                 ReservationStatus.EXPIRED, OffsetDateTime.now().plusMinutes(11));  // 남은 결제 대기 전부 만료 -> 제외
@@ -129,7 +136,7 @@ class ReservationServiceReservedTimeTest {
     // 결제 대기 예약 저장 (1시간짜리)
     private Long savePending(Space target, OffsetDateTime startAt) {
         Reservation saved = reservationRepository.save(Reservation.createPending(
-                MEMBER_ID, target.getId(), startAt, startAt.plusHours(1), 2, "예약시간 테스트", 10000L, 10000L));
+                memberId, target.getId(), startAt, startAt.plusHours(1), 2, "예약시간 테스트", 10000L, 10000L));
         return saved.getId();
     }
 

@@ -1,9 +1,14 @@
 package com.roomit.roomit.reservation.service;
 
+import com.roomit.roomit.branch.repository.BranchDataAccess;
+import com.roomit.roomit.member.repository.MemberRepository;
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
 import com.roomit.roomit.reservation.repository.ReservationRepository;
+import com.roomit.roomit.space.repository.SpaceDataAccess;
+import com.roomit.roomit.support.TestData;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +37,24 @@ class ReservationServiceConfirmTest {
 
     @Autowired
     private EntityManager entityManager;
+
+    @Autowired
+    private MemberRepository memberRepository;
+
+    @Autowired
+    private BranchDataAccess branchDataAccess;
+
+    @Autowired
+    private SpaceDataAccess spaceDataAccess;
+
+    private Long memberId;
+    private Long spaceId;
+
+    @BeforeEach
+    void setUp() {
+        memberId = TestData.saveMember(memberRepository);
+        spaceId = TestData.saveSpace(branchDataAccess, spaceDataAccess).getId();
+    }
 
     @Test
     @DisplayName("결제 대기 예약을 확정하면 CONFIRMED")
@@ -112,7 +135,7 @@ class ReservationServiceConfirmTest {
         OffsetDateTime startAt = OffsetDateTime.now(ZoneId.of("Asia/Seoul"))
                 .plusDays(1).truncatedTo(ChronoUnit.HOURS);
         Reservation saved = reservationRepository.save(Reservation.createPending(
-                1L, 1L, startAt, startAt.plusHours(1), 2, "confirm 테스트", 10000L, 10000L));
+                memberId, spaceId, startAt, startAt.plusHours(1), 2, "confirm 테스트", 10000L, 10000L));
         return saved.getId();
     }
 

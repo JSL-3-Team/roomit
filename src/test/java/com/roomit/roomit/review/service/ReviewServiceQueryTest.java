@@ -1,5 +1,6 @@
 package com.roomit.roomit.review.service;
 
+import com.roomit.roomit.branch.repository.BranchDataAccess;
 import com.roomit.roomit.member.domain.Member;
 import com.roomit.roomit.member.domain.MemberState;
 import com.roomit.roomit.member.repository.MemberRepository;
@@ -12,7 +13,9 @@ import com.roomit.roomit.review.domain.Review;
 import com.roomit.roomit.review.service.dto.ReviewSummary;
 import com.roomit.roomit.review.service.dto.ReviewWithAuthor;
 import com.roomit.roomit.space.repository.SpaceDataAccess;
+import com.roomit.roomit.support.TestData;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,10 +35,6 @@ import static org.assertj.core.api.Assertions.within;
 @Transactional   // 테스트가 끝나면 DB 변경을 전부 되돌림
 class ReviewServiceQueryTest {
 
-    private static final Long MEMBER_ID = 1L;
-    private static final Long OTHER_MEMBER_ID = 2L;
-    private static final Long SPACE_ID = 1L;
-
     @Autowired
     private ReviewService reviewService;
 
@@ -54,6 +53,20 @@ class ReviewServiceQueryTest {
     @Autowired
     private EntityManager entityManager;
 
+    @Autowired
+    private BranchDataAccess branchDataAccess;
+
+    private Long memberId;
+    private Long otherMemberId;
+    private Long spaceId;
+
+    @BeforeEach
+    void setUp() {
+        memberId = TestData.saveMember(memberRepository);
+        otherMemberId = TestData.saveMember(memberRepository);
+        spaceId = TestData.saveSpace(branchDataAccess, spaceDataAccess).getId();
+    }
+
     // ===== 내 리뷰 목록 =====
 
     @Test
@@ -62,9 +75,9 @@ class ReviewServiceQueryTest {
         Long first = saveReview(5, "첫 번째");
         Long deleted = saveReview(4, "지울 리뷰");
         Long third = saveReview(3, "세 번째");
-        reviewService.deleteMyReview(deleted, MEMBER_ID);
+        reviewService.deleteMyReview(deleted, memberId);
 
-        List<Long> ids = reviewService.findMyReviews(MEMBER_ID, 0, 50)
+        List<Long> ids = reviewService.findMyReviews(memberId, 0, 50)
                 .map(Review::getId).getContent();
 
         assertThat(ids).doesNotContain(deleted);
@@ -77,7 +90,7 @@ class ReviewServiceQueryTest {
     void myReviewsOnlyMine() {
         Long reviewId = saveReview(5, "내 리뷰");
 
-        List<Long> otherIds = reviewService.findMyReviews(OTHER_MEMBER_ID, 0, 50)
+        List<Long> otherIds = reviewService.findMyReviews(otherMemberId, 0, 50)
                 .map(Review::getId).getContent();
 
         assertThat(otherIds).doesNotContain(reviewId);
@@ -90,7 +103,7 @@ class ReviewServiceQueryTest {
         saveReview(5, "2");
         saveReview(5, "3");
 
-        Page<Review> page = reviewService.findMyReviews(MEMBER_ID, 0, 2);
+        Page<Review> page = reviewService.findMyReviews(memberId, 0, 2);
 
         assertThat(page.getContent()).hasSize(2);
         assertThat(page.hasNext()).isTrue();
@@ -104,7 +117,7 @@ class ReviewServiceQueryTest {
         Long first = saveReview(5, "첫 번째");
         Long deleted = saveReview(1, "지울 리뷰");
         Long third = saveReview(4, "세 번째");
-        reviewService.deleteMyReview(deleted, MEMBER_ID);
+        reviewService.deleteMyReview(deleted, memberId);
 
         Page<ReviewWithAuthor> page = reviewService.findBranchReviews(branchId(), 0, 50);
         List<Long> ids = page.map(row -> row.review().getId()).getContent();
@@ -112,9 +125,9 @@ class ReviewServiceQueryTest {
         assertThat(ids).doesNotContain(deleted);
         assertThat(ids.subList(0, 2)).containsExactly(third, first);   // 방금 쓴 2개가 맨 앞
 
-        // 작성자 이름: 1번 회원 이름 첫 글자 + **
-        Member member = memberRepository.findById(MEMBER_ID).orElseThrow();
-        BranchReviewResponse top = BranchReviewResponse.from(page.getContent().getFirst(), MEMBER_ID);
+        // 작성자 이름: 회원 이름 첫 글자 + **
+        Member member = memberRepository.findById(memberId).orElseThrow();
+        BranchReviewResponse top = BranchReviewResponse.from(page.getContent().getFirst(), memberId);
         assertThat(top.authorName()).isEqualTo(member.getName().strip().substring(0, 1) + "**");
         assertThat(top.mine()).isTrue();
     }
@@ -154,7 +167,7 @@ class ReviewServiceQueryTest {
         ReviewSummary before = reviewService.summarizeBranchReviews(branchId());
         Long reviewId = saveReview(1, "지울 리뷰");
 
-        reviewService.deleteMyReview(reviewId, MEMBER_ID);
+        reviewService.deleteMyReview(reviewId, memberId);
 
         ReviewSummary after = reviewService.summarizeBranchReviews(branchId());
         assertThat(after.reviewCount()).isEqualTo(before.reviewCount());
@@ -210,10 +223,10 @@ class ReviewServiceQueryTest {
     @DisplayName("mine: 다른 회원이 보면 false")
     void mineFalseForOthers() {
         ReviewWithAuthor row = new ReviewWithAuthor(
-                Review.create(1L, 1L, MEMBER_ID, 5, "리뷰"), "홍길동", MemberState.ACTIVE);
+                Review.create(1L, 1L, memberId, 5, "리뷰"), "홍길동", MemberState.ACTIVE);
 
-        assertThat(BranchReviewResponse.from(row, MEMBER_ID).mine()).isTrue();
-        assertThat(BranchReviewResponse.from(row, OTHER_MEMBER_ID).mine()).isFalse();
+        assertThat(BranchReviewResponse.from(row, memberId).mine()).isTrue();
+        assertThat(BranchReviewResponse.from(row, otherMemberId).mine()).isFalse();
     }
 
     // ===== 도우미 =====
@@ -221,7 +234,7 @@ class ReviewServiceQueryTest {
     // 어제 끝난 확정 예약에 리뷰 하나 작성
     private Long saveReview(int score, String comment) {
         Long reservationId = saveConfirmed(daysAgo(1));
-        return reviewService.create(MEMBER_ID, reservationId, score, comment).getId();
+        return reviewService.create(memberId, reservationId, score, comment).getId();
     }
 
     // n일 전 정각 시작
@@ -233,22 +246,22 @@ class ReviewServiceQueryTest {
     // 확정 예약 저장 (결제 대기로 만든 뒤 confirm)
     private Long saveConfirmed(OffsetDateTime startAt) {
         Reservation saved = reservationRepository.save(Reservation.createPending(
-                MEMBER_ID, SPACE_ID, startAt, startAt.plusHours(1), 2, "review 테스트", 10000L, 10000L));
+                memberId, spaceId, startAt, startAt.plusHours(1), 2, "review 테스트", 10000L, 10000L));
         reservationService.confirm(saved.getId());
         // confirm은 JPA 메모장을 안 비우므로 DB에서 다시 읽도록 비워 줌
         entityManager.clear();
         return saved.getId();
     }
 
-    // 테스트용 공간(1번)의 지점 번호
+    // 테스트용 공간의 지점 번호
     private Long branchId() {
-        return spaceDataAccess.findById(SPACE_ID).orElseThrow().getBranch().getId();
+        return spaceDataAccess.findById(spaceId).orElseThrow().getBranch().getId();
     }
 
     // 이름 가리기 결과만 보는 도우미 (DB 없이)
     private String nameOf(String name, MemberState state) {
         ReviewWithAuthor row = new ReviewWithAuthor(
-                Review.create(1L, 1L, MEMBER_ID, 5, "리뷰"), name, state);
-        return BranchReviewResponse.from(row, MEMBER_ID).authorName();
+                Review.create(1L, 1L, memberId, 5, "리뷰"), name, state);
+        return BranchReviewResponse.from(row, memberId).authorName();
     }
 }
