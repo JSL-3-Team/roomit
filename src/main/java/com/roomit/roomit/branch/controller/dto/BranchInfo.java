@@ -4,6 +4,7 @@ import com.roomit.roomit.branch.domain.Branch;
 import com.roomit.roomit.branch.domain.StoreStatus;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 public record BranchInfo(
         Long id,
@@ -12,9 +13,10 @@ public record BranchInfo(
         String phoneNumber,
         BigDecimal latitude,
         BigDecimal longitude,
-        StoreStatus status
+        StoreStatus status,
+        List<String> images
 ) {
-    public static BranchInfo from(Branch branch){
+    public static BranchInfo from(Branch branch, List<String> images) {
         return new BranchInfo(
                 branch.getId(),
                 branch.getName(),
@@ -22,7 +24,8 @@ public record BranchInfo(
                 branch.getPhoneNumber(),
                 branch.getLatitude(),
                 branch.getLongitude(),
-                branch.getStatus()
+                branch.getStatus(),
+                images
         );
     }
 }

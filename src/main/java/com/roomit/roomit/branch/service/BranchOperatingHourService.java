@@ -5,6 +5,7 @@ import com.roomit.roomit.branch.controller.dto.BranchOperatingHourRequest;
 import com.roomit.roomit.branch.domain.Branch;
 import com.roomit.roomit.branch.domain.BranchOperatingHour;
 import com.roomit.roomit.branch.exception.BranchOperatingHourErrorCode;
+import com.roomit.roomit.branch.exception.BranchErrorCode;
 import com.roomit.roomit.branch.repository.BranchDataAccess;
 import com.roomit.roomit.branch.repository.BranchOperatingHourDataAccess;
 import com.roomit.roomit.global.exception.BusinessException;
@@ -31,8 +32,13 @@ public class BranchOperatingHourService {
     }
 
     @Transactional
-    public BranchOperatingHourInfo saveOperatingHours(Long branchId, BranchOperatingHourRequest request) {
+    public BranchOperatingHourInfo saveOperatingHours(Long branchId, Long memberId,
+                                                       BranchOperatingHourRequest request) {
         Branch branch = findActiveBranch(branchId);
+        // 지점 관리자는 본인에게 배정된 지점의 운영시간만 변경할 수 있다.
+        if (!branch.isManagedBy(memberId)) {
+            throw new BusinessException(BranchErrorCode.BRANCH_ADMIN_REQUIRED);
+        }
         validateHours(request);
         short dayOfWeek = request.dayOfWeek().shortValue();
         BranchOperatingHour operatingHour = operatingHourDataAccess

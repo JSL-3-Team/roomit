@@ -16,6 +16,7 @@ import java.net.URI;
 @EnableConfigurationProperties(StorageProperties.class)
 public class S3Config {
 
+    //
     // RustFS(배포 때는 S3)에 접속된 S3Client를 만들어 스프링에 맡겨 두기
     @Bean
     public S3Client s3Client(StorageProperties storage) {

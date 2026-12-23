@@ -5,8 +5,10 @@ import com.roomit.roomit.branch.controller.dto.BranchInfo;
 import com.roomit.roomit.branch.controller.dto.BranchUpdateRequest;
 import com.roomit.roomit.branch.client.KakaoLocalClient;
 import com.roomit.roomit.branch.domain.Branch;
+import com.roomit.roomit.branch.domain.BranchImage;
 import com.roomit.roomit.branch.exception.BranchErrorCode;
 import com.roomit.roomit.branch.repository.BranchDataAccess;
+import com.roomit.roomit.branch.repository.BranchImageRepository;
 import com.roomit.roomit.branch.repository.BranchSearchProjection;
 import com.roomit.roomit.branch.domain.StoreStatus;
 import com.roomit.roomit.branch.controller.dto.BranchSearchResult;
@@ -17,23 +19,36 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
-public class BranchService {
+public class
+BranchService {
 
     private final BranchDataAccess branchDataAccess;
     private final KakaoLocalClient kakaoLocalClient;
+    private final BranchImageRepository branchImages;
 
-    public BranchService(BranchDataAccess branchDataAccess, KakaoLocalClient kakaoLocalClient){
+    public BranchService(BranchDataAccess branchDataAccess, KakaoLocalClient kakaoLocalClient,
+                         BranchImageRepository branchImages) {
         this.branchDataAccess = branchDataAccess;
         this.kakaoLocalClient = kakaoLocalClient;
+        this.branchImages = branchImages;
     }
 
     public List<BranchInfo> getBranches(){
         // 삭제된 지점은 일반 목록에서 제외한다.
-        return branchDataAccess.findAllByDeletedAtIsNullOrderByIdAsc()
-                .stream()
-                .map(BranchInfo::from)
+        List<Branch> branches = branchDataAccess.findAllByDeletedAtIsNullOrderByIdAsc();
+        if (branches.isEmpty()) {
+            return List.of();
+        }
+        List<Long> branchIds = branches.stream().map(Branch::getId).toList();
+        Map<Long, List<String>> photos = branchImages.findByBranchIdInOrderBySortOrderAscIdAsc(branchIds)
+                .stream().collect(Collectors.groupingBy(BranchImage::getBranchId,
+                        Collectors.mapping(BranchImage::url, Collectors.toList())));
+        return branches.stream()
+                .map(branch -> BranchInfo.from(branch, photos.getOrDefault(branch.getId(), List.of())))
                 .toList();
     }
 
@@ -47,14 +62,11 @@ public class BranchService {
                 coordinates.latitude(),
                 coordinates.longitude()
         );
-        return BranchInfo.from(branchDataAccess.save(branch));
+        return BranchInfo.from(branchDataAccess.save(branch), List.of());
     }
 
     public BranchInfo getBranch(Long branchId){
-        Branch branch = branchDataAccess.findByIdAndDeletedAtIsNull(branchId)
-                .orElseThrow(() -> new BusinessException(BranchErrorCode.BRANCH_NOT_FOUND));
-
-        return BranchInfo.from(branch);
+        return withImages(findActiveBranch(branchId));
     }
 
     @Transactional
@@ -64,14 +76,14 @@ public class BranchService {
         KakaoLocalClient.Coordinates coordinates = kakaoLocalClient.findCoordinates(request.address());
         branch.update(request.name(), request.address(), request.phoneNumber(),
                 coordinates.latitude(), coordinates.longitude());
-        return BranchInfo.from(branch);
+        return withImages(branch);
     }
 
     @Transactional
     public BranchInfo changeStatus(Long branchId, StoreStatus status) {
         Branch branch = findActiveBranch(branchId);
         branch.changeStatus(status);
-        return BranchInfo.from(branch);
+        return withImages(branch);
     }
 
     @Transactional
@@ -102,6 +114,12 @@ public class BranchService {
         return result.map(item -> new BranchSearchResult(item.getId(), item.getName(), item.getAddress(),
                 item.getPhoneNumber(), item.getLatitude(), item.getLongitude(), item.getStatus(),
                 item.getDistanceKm(), Boolean.TRUE.equals(item.getReservationAvailable())));
+    }
+
+    private BranchInfo withImages(Branch branch) {
+        List<String> photos = branchImages.findByBranchIdOrderBySortOrderAscIdAsc(branch.getId())
+                .stream().map(BranchImage::url).toList();
+        return BranchInfo.from(branch, photos);
     }
 
     private Branch findActiveBranch(Long branchId) {
