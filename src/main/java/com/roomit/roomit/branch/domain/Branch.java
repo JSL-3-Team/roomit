@@ -32,10 +32,6 @@ public class Branch {
     @Column(name = "phone_number", length = 20)
     private String phoneNumber;
 
-    // A branch has at most one assigned branch admin; null means no admin is assigned.
-    @Column(name = "branch_admin_member_id", unique = true)
-    private Long branchAdminMemberId;
-
     @Column(nullable = false, precision = 10, scale = 7)
     private BigDecimal latitude;
 
