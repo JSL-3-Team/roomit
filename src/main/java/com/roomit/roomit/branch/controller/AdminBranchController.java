@@ -1,5 +1,6 @@
 package com.roomit.roomit.branch.controller;
 
+import com.roomit.roomit.branch.controller.dto.BranchAdminMemberUpdateRequest;
 import com.roomit.roomit.branch.controller.dto.BranchInfo;
 import com.roomit.roomit.branch.controller.dto.BranchStatusUpdateRequest;
 import com.roomit.roomit.branch.controller.dto.BranchUpdateRequest;
@@ -25,7 +26,7 @@ public class AdminBranchController {
         this.branchService = branchService;
     }
 
-    // 생성과 사진 등록은 담당 관리자 소유권을 확인하는 BranchAdminBranchController에서 처리한다.
+    // 생성과 사진 등록은 ADMIN도 BranchAdminBranchController의 API를 함께 사용한다.
     // 전체 관리자 권한으로 지점 기본 정보를 수정, 만약 주소 변경 시 Kakao 좌표도 갱신
     @PutMapping("/{branchId}")
     @Operation(summary = "지점 정보 수정", description = "지점명, 주소, 전화번호를 수정합니다. 주소 변경 시 Kakao에서 좌표를 다시 조회합니다.")
@@ -42,6 +43,15 @@ public class AdminBranchController {
                                                 @Valid @RequestBody BranchStatusUpdateRequest request) {
         return new ApiResponse<>(HttpStatus.OK, "상태 변경에 성공했습니다.",
                 branchService.changeStatus(branchId, request.status()));
+    }
+
+    // 담당 지점 관리자를 지정하거나 해제
+    @PatchMapping("/{branchId}/admin-member")
+    @Operation(summary = "지점 담당자 지정", description = "활성 상태의 BRANCH_ADMIN 회원을 담당자로 지정합니다. branchAdminMemberId가 null이면 지정을 해제합니다.")
+    public ApiResponse<Void> changeBranchAdmin(@PathVariable Long branchId,
+                                               @RequestBody BranchAdminMemberUpdateRequest request) {
+        branchService.changeBranchAdmin(branchId, request.branchAdminMemberId());
+        return new ApiResponse<>(HttpStatus.OK, "담당자 변경에 성공했습니다.", null);
     }
 
     // 지점 행을 보존하고 deletedAt을 기록하는 Soft Delete를 수행

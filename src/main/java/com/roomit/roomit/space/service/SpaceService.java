@@ -4,6 +4,7 @@ import com.roomit.roomit.branch.domain.Branch;
 import com.roomit.roomit.branch.domain.BranchOperatingHour;
 import com.roomit.roomit.branch.repository.BranchHolidayRepository;
 import com.roomit.roomit.branch.repository.BranchDataAccess;
+import com.roomit.roomit.branch.service.BranchActor;
 import com.roomit.roomit.branch.repository.BranchOperatingHourDataAccess;
 import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.reservation.domain.Reservation;
@@ -102,9 +103,9 @@ public class SpaceService {
     }
 
     @Transactional
-    public SpaceInfo createSpaceForBranchAdmin(Long branchId, Long memberId, SpaceCreateRequest request) {
-        // JWT에서 얻은 회원 ID가 지점의 담당 관리자와 일치하는지 먼저 확인한다.
-        Branch branch = findBranchAssignedToAdmin(branchId, memberId);
+    public SpaceInfo createSpaceForBranchAdmin(Long branchId, BranchActor actor, SpaceCreateRequest request) {
+        // ADMIN이거나 지점의 담당 관리자인지 먼저 확인한다.
+        Branch branch = findManageableBranch(branchId, actor);
         return saveSpace(branch, request);
     }
 
@@ -124,10 +125,10 @@ public class SpaceService {
     }
 
     @Transactional
-    public SpaceInfo updateSpaceForBranchAdmin(Long branchId, Long spaceId, Long memberId,
+    public SpaceInfo updateSpaceForBranchAdmin(Long branchId, Long spaceId, BranchActor actor,
                                                SpaceUpdateRequest request) {
-        // 요청 지점이 관리자 담당 지점인지 확인하고, 공간도 해당 지점에 속하는지 확인한다.
-        findBranchAssignedToAdmin(branchId, memberId);
+        // 요청 지점을 관리할 수 있는지 확인하고, 공간도 해당 지점에 속하는지 확인한다.
+        findManageableBranch(branchId, actor);
         Space space = findActiveSpace(spaceId);
         if (!space.getBranch().getId().equals(branchId)) {
             throw new BusinessException(SpaceErrorCode.SPACE_NOT_FOUND);
@@ -150,9 +151,9 @@ public class SpaceService {
     }
 
     @Transactional
-    public void deleteSpaceForBranchAdmin(Long branchId, Long spaceId, Long memberId) {
+    public void deleteSpaceForBranchAdmin(Long branchId, Long spaceId, BranchActor actor) {
         // 다른 지점의 ID를 URL에 넣어 공간을 삭제하지 못하도록 두 관계를 모두 검사한다.
-        findBranchAssignedToAdmin(branchId, memberId);
+        findManageableBranch(branchId, actor);
         Space space = findActiveSpace(spaceId);
         if (!space.getBranch().getId().equals(branchId)) {
             throw new BusinessException(SpaceErrorCode.SPACE_NOT_FOUND);
@@ -160,10 +161,11 @@ public class SpaceService {
         space.delete();
     }
 
-    private Branch findBranchAssignedToAdmin(Long branchId, Long memberId) {
+    // ADMIN은 모든 지점, BRANCH_ADMIN은 담당 지점의 공간만 관리할 수 있다.
+    private Branch findManageableBranch(Long branchId, BranchActor actor) {
         Branch branch = branchDataAccess.findByIdAndDeletedAtIsNull(branchId)
                 .orElseThrow(() -> new BusinessException(SpaceErrorCode.BRANCH_NOT_FOUND));
-        if (!memberId.equals(branch.getBranchAdminMemberId())) {
+        if (!actor.canManage(branch)) {
             throw new BusinessException(SpaceErrorCode.BRANCH_ADMIN_ACCESS_DENIED);
         }
         return branch;

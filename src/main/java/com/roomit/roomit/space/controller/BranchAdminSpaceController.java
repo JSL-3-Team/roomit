@@ -4,6 +4,7 @@ import com.roomit.roomit.global.response.ApiResponse;
 import com.roomit.roomit.space.controller.dto.SpaceCreateRequest;
 import com.roomit.roomit.space.controller.dto.SpaceInfo;
 import com.roomit.roomit.space.controller.dto.SpaceUpdateRequest;
+import com.roomit.roomit.branch.service.BranchActor;
 import com.roomit.roomit.space.service.SpaceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -39,7 +40,8 @@ public class BranchAdminSpaceController {
             @PathVariable Long branchId,
             @Valid @RequestBody SpaceCreateRequest request,
             @AuthenticationPrincipal Jwt jwt) {
-        SpaceInfo data = spaceService.createSpaceForBranchAdmin(branchId, memberId(jwt), request);
+        // 로그인 토큰의 역할과 회원 ID를 넘겨, 서비스에서 지점 관리 권한을 확인한다.
+        SpaceInfo data = spaceService.createSpaceForBranchAdmin(branchId, BranchActor.from(jwt), request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>(HttpStatus.CREATED, "등록 성공했습니다.", data));
     }
@@ -52,7 +54,7 @@ public class BranchAdminSpaceController {
             @Valid @RequestBody SpaceUpdateRequest request,
             @AuthenticationPrincipal Jwt jwt) {
         return new ApiResponse<>(HttpStatus.OK, "수정에 성공했습니다.",
-                spaceService.updateSpaceForBranchAdmin(branchId, spaceId, memberId(jwt), request));
+                spaceService.updateSpaceForBranchAdmin(branchId, spaceId, BranchActor.from(jwt), request));
     }
 
     @DeleteMapping("/{spaceId}")
@@ -61,12 +63,7 @@ public class BranchAdminSpaceController {
             @PathVariable Long branchId,
             @PathVariable Long spaceId,
             @AuthenticationPrincipal Jwt jwt) {
-        spaceService.deleteSpaceForBranchAdmin(branchId, spaceId, memberId(jwt));
+        spaceService.deleteSpaceForBranchAdmin(branchId, spaceId, BranchActor.from(jwt));
         return ResponseEntity.noContent().build();
-    }
-
-    // JWT subject에 저장된 로그인 회원 ID를 사용한다. 요청 본문이나 URL의 회원 ID는 권한 판단에 쓰지 않는다.
-    private Long memberId(Jwt jwt) {
-        return Long.parseLong(jwt.getSubject());
     }
 }
