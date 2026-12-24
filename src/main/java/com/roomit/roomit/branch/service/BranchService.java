@@ -16,6 +16,8 @@ import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.member.domain.MemberRole;
 import com.roomit.roomit.member.domain.MemberState;
 import com.roomit.roomit.member.repository.MemberRepository;
+import com.roomit.roomit.space.domain.Space;
+import com.roomit.roomit.space.repository.SpaceDataAccess;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -40,13 +42,16 @@ BranchService {
     private final KakaoLocalClient kakaoLocalClient;
     private final BranchImageRepository branchImages;
     private final MemberRepository memberRepository;
+    private final SpaceDataAccess spaceDataAccess;
 
     public BranchService(BranchDataAccess branchDataAccess, KakaoLocalClient kakaoLocalClient,
-                         BranchImageRepository branchImages, MemberRepository memberRepository) {
+                         BranchImageRepository branchImages, MemberRepository memberRepository,
+                         SpaceDataAccess spaceDataAccess) {
         this.branchDataAccess = branchDataAccess;
         this.kakaoLocalClient = kakaoLocalClient;
         this.branchImages = branchImages;
         this.memberRepository = memberRepository;
+        this.spaceDataAccess = spaceDataAccess;
     }
 
     public List<BranchInfo> getBranches(){
@@ -117,9 +122,14 @@ BranchService {
         saveWithBranchAdmin(branch);
     }
 
+    // 지점을 소프트 삭제하면서 그 지점의 공간도 함께 소프트 삭제한다.
+    // 공간이 남아 있으면 삭제된 지점의 공간이 계속 조회되고 예약될 수 있다.
     @Transactional
     public void deleteBranch(Long branchId) {
-        findActiveBranch(branchId).delete();
+        Branch branch = findActiveBranch(branchId);
+        // 이미 삭제된 공간은 제외해 기존 삭제 시각을 유지한다.
+        spaceDataAccess.findAllByBranch_IdAndDeletedAtIsNull(branchId).forEach(Space::delete);
+        branch.delete();
     }
 
     public Page<BranchSearchResult> search(String keyword, Double latitude, Double longitude,
