@@ -7,6 +7,7 @@ import com.roomit.roomit.branch.service.BranchImageService;
 import com.roomit.roomit.branch.service.BranchService;
 import com.roomit.roomit.global.response.ApiResponse;
 import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
@@ -31,6 +32,14 @@ public class BranchAdminBranchController {
     public BranchAdminBranchController(BranchService branchService, BranchImageService branchImageService) {
         this.branchService = branchService;
         this.branchImageService = branchImageService;
+    }
+
+    // 내 담당 지점 조회. 토큰의 회원 ID로 찾으므로 다른 사람의 담당 지점은 조회 불가.
+    @GetMapping
+    @Operation(summary = "내 담당 지점 조회", description = "지점 관리자는 본인이 담당하는 지점만, 전체 관리자는 모든 지점을 조회, 담당 지점이 없으면 빈 목록을 반환")
+    public ApiResponse<List<BranchInfo>> getManagedBranches(@AuthenticationPrincipal Jwt jwt) {
+        return new ApiResponse<>(HttpStatus.OK, "조회에 성공했습니다.",
+                branchService.getManagedBranches(BranchActor.from(jwt)));
     }
 
     // BRANCH_ADMIN이 등록하면 본인이 담당자가 되고, ADMIN이 등록하면 담당자 미지정 상태로 생성한다.

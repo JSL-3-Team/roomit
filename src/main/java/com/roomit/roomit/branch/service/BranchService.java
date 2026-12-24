@@ -57,7 +57,22 @@ BranchService {
 
     public List<BranchInfo> getBranches(){
         // 삭제된 지점은 일반 목록에서 제외한다.
-        List<Branch> branches = branchDataAccess.findAllByDeletedAtIsNullOrderByIdAsc();
+        return withImages(branchDataAccess.findAllByDeletedAtIsNullOrderByIdAsc());
+    }
+
+    // 로그인한 관리자가 관리할 수 있는 지점 목록을 조회한다.
+    // ADMIN은 전체 지점, BRANCH_ADMIN은 본인이 담당하는 지점만 나온다. 담당 지점이 없으면 빈 목록이다.
+    // 다시 운영할 수 있도록 운영 중단(CLOSED) 지점도 포함한다.
+    public List<BranchInfo> getManagedBranches(BranchActor actor) {
+        if (actor.admin()) {
+            return getBranches();
+        }
+        return withImages(
+                branchDataAccess.findAllByBranchAdminMemberIdAndDeletedAtIsNullOrderByIdAsc(actor.memberId()));
+    }
+
+    // 지점마다 사진을 따로 조회하지 않고, 여러 지점의 사진을 한 번에 조회해 연결한다.
+    private List<BranchInfo> withImages(List<Branch> branches) {
         if (branches.isEmpty()) {
             return List.of();
         }
