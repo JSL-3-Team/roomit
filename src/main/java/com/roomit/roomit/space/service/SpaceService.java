@@ -2,6 +2,7 @@ package com.roomit.roomit.space.service;
 
 import com.roomit.roomit.branch.domain.Branch;
 import com.roomit.roomit.branch.domain.BranchOperatingHour;
+import com.roomit.roomit.branch.domain.StoreStatus;
 import com.roomit.roomit.branch.repository.BranchHolidayRepository;
 import com.roomit.roomit.branch.repository.BranchDataAccess;
 import com.roomit.roomit.branch.service.BranchActor;
@@ -80,8 +81,10 @@ public class SpaceService {
         List<Reservation> reservations = spaceDataAccess.findReservationsOverlapping(
                 spaceId, dayStart, dayEnd, BLOCKING_RESERVATION_STATUSES);
 
-        // 영업시간이 등록되지 않았거나 휴무일이면 영업하지 않는 날로 표시.
-        boolean closed = holiday || operatingHour == null || operatingHour.isClosed();
+        // 지점이 운영 중(OPEN)이 아니면 운영 중단(CLOSED)이나 폐업(TERMINATED)이므로 모든 날짜를 영업하지 않는 날로 표시.
+        boolean branchNotOpen = space.getBranch().getStatus() != StoreStatus.OPEN;
+        // 임시 휴무일이거나, 영업시간이 등록되지 않았거나, 매주 쉬는 요일이어도 영업하지 않는 날로 표시.
+        boolean closed = branchNotOpen || holiday || operatingHour == null || operatingHour.isClosed();
         LocalTime openTime = closed ? null : operatingHour.getOpenTime();
         LocalTime closeTime = closed ? null : operatingHour.getCloseTime();
         // 화면에 보여줄 예약 시작·종료 시각과 결제 만료 시각을 응답에 담음.
