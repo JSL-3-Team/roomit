@@ -1,0 +1,176 @@
+package com.roomit.roomit.branch.service;
+
+import com.roomit.roomit.branch.controller.dto.BranchCreateRequest;
+import com.roomit.roomit.branch.controller.dto.BranchInfo;
+import com.roomit.roomit.branch.controller.dto.BranchUpdateRequest;
+import com.roomit.roomit.branch.client.KakaoLocalClient;
+import com.roomit.roomit.branch.domain.Branch;
+import com.roomit.roomit.branch.domain.BranchImage;
+import com.roomit.roomit.branch.exception.BranchErrorCode;
+import com.roomit.roomit.branch.repository.BranchDataAccess;
+import com.roomit.roomit.branch.repository.BranchImageRepository;
+import com.roomit.roomit.branch.repository.BranchSearchProjection;
+import com.roomit.roomit.branch.domain.StoreStatus;
+import com.roomit.roomit.branch.controller.dto.BranchSearchResult;
+import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.member.domain.MemberRole;
+import com.roomit.roomit.member.domain.MemberState;
+import com.roomit.roomit.member.repository.MemberRepository;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+@Service
+public class
+BranchService {
+
+    // schema.sql로 만든 DB와 migration을 적용한 DB는 제약 조건 이름이 다르다.
+    private static final Set<String> BRANCH_ADMIN_UNIQUE_CONSTRAINTS =
+            Set.of("branch_branch_admin_member_id_key", "uk_branch_admin_member_id");
+
+    private final BranchDataAccess branchDataAccess;
+    private final KakaoLocalClient kakaoLocalClient;
+    private final BranchImageRepository branchImages;
+    private final MemberRepository memberRepository;
+
+    public BranchService(BranchDataAccess branchDataAccess, KakaoLocalClient kakaoLocalClient,
+                         BranchImageRepository branchImages, MemberRepository memberRepository) {
+        this.branchDataAccess = branchDataAccess;
+        this.kakaoLocalClient = kakaoLocalClient;
+        this.branchImages = branchImages;
+        this.memberRepository = memberRepository;
+    }
+
+    public List<BranchInfo> getBranches(){
+        // 삭제된 지점은 일반 목록에서 제외한다.
+        List<Branch> branches = branchDataAccess.findAllByDeletedAtIsNullOrderByIdAsc();
+        if (branches.isEmpty()) {
+            return List.of();
+        }
+        List<Long> branchIds = branches.stream().map(Branch::getId).toList();
+        Map<Long, List<String>> photos = branchImages.findByBranchIdInOrderBySortOrderAscIdAsc(branchIds)
+                .stream().collect(Collectors.groupingBy(BranchImage::getBranchId,
+                        Collectors.mapping(BranchImage::url, Collectors.toList())));
+        return branches.stream()
+                .map(branch -> BranchInfo.from(branch, photos.getOrDefault(branch.getId(), List.of())))
+                .toList();
+    }
+
+    public BranchInfo createBranch(BranchActor actor, BranchCreateRequest request) {
+        // 등록 요청에는 좌표 대신 주소를 받고, 카카오에서 조회한 좌표를 저장
+        KakaoLocalClient.Coordinates coordinates = kakaoLocalClient.findCoordinates(request.address());
+        Branch branch = Branch.create(
+                request.name(),
+                request.address(),
+                request.phoneNumber(),
+                coordinates.latitude(),
+                coordinates.longitude()
+        );
+        // 지점 관리자가 등록하면 본인을 담당자로 저장한다. ADMIN은 여러 지점을 등록할 수 있도록 미지정으로 둔다.
+        if (!actor.admin()) {
+            branch.assignBranchAdmin(actor.memberId());
+        }
+        return BranchInfo.from(saveWithBranchAdmin(branch), List.of());
+    }
+
+    public BranchInfo getBranch(Long branchId){
+        return withImages(findActiveBranch(branchId));
+    }
+
+    @Transactional
+    public BranchInfo updateBranch(Long branchId, BranchUpdateRequest request) {
+        Branch branch = findActiveBranch(branchId);
+        // 주소를 변경할 때 좌표가 예전 주소에 남지 않도록 Kakao에서 다시 조회한다.
+        KakaoLocalClient.Coordinates coordinates = kakaoLocalClient.findCoordinates(request.address());
+        branch.update(request.name(), request.address(), request.phoneNumber(),
+                coordinates.latitude(), coordinates.longitude());
+        return withImages(branch);
+    }
+
+    @Transactional
+    public BranchInfo changeStatus(Long branchId, StoreStatus status) {
+        Branch branch = findActiveBranch(branchId);
+        branch.changeStatus(status);
+        return withImages(branch);
+    }
+
+    // ADMIN이 지점 담당자를 지정한다. memberId가 null이면 지정을 해제한다.
+    // 활성 상태의 BRANCH_ADMIN 회원만 담당자가 될 수 있다.
+    @Transactional
+    public void changeBranchAdmin(Long branchId, Long memberId) {
+        Branch branch = findActiveBranch(branchId);
+        if (memberId != null) {
+            memberRepository.findById(memberId)
+                    .filter(member -> member.getState() == MemberState.ACTIVE
+                            && member.getRole() == MemberRole.BRANCH_ADMIN)
+                    .orElseThrow(() -> new BusinessException(BranchErrorCode.INVALID_BRANCH_ADMIN_MEMBER));
+        }
+        branch.assignBranchAdmin(memberId);
+        saveWithBranchAdmin(branch);
+    }
+
+    @Transactional
+    public void deleteBranch(Long branchId) {
+        findActiveBranch(branchId).delete();
+    }
+
+    public Page<BranchSearchResult> search(String keyword, Double latitude, Double longitude,
+                                           Double radiusKm, boolean reservableOnly,
+                                           String sort, int page, int size) {
+        String normalizedSort = sort == null ? "DEFAULT" : sort.trim().toUpperCase();
+        // 거리순이나 반경 검색은 기준 좌표가 필요, 좌표 입력을 먼저 검증한다.
+        if (!normalizedSort.equals("DEFAULT") && !normalizedSort.equals("DISTANCE")) {
+            throw new BusinessException(BranchErrorCode.INVALID_BRANCH_SEARCH);
+        }
+        boolean hasLatitude = latitude != null;
+        boolean hasLongitude = longitude != null;
+        boolean distanceSort = normalizedSort.equals("DISTANCE");
+        if (hasLatitude != hasLongitude || (distanceSort && !hasLatitude)
+                || (radiusKm != null && (!hasLatitude || radiusKm <= 0))
+                || (hasLatitude && (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180))) {
+            throw new BusinessException(BranchErrorCode.INVALID_BRANCH_SEARCH);
+        }
+        // 조건과 페이지를 DB에 전달해 필터링·거리순 정렬을 메모리 전체 조회 없이 수행한다.
+        Page<BranchSearchProjection> result = branchDataAccess.search(
+                keyword == null || keyword.isBlank() ? null : keyword.trim(), latitude, longitude,
+                radiusKm, reservableOnly, distanceSort, PageRequest.of(page, size));
+        return result.map(item -> new BranchSearchResult(item.getId(), item.getName(), item.getAddress(),
+                item.getPhoneNumber(), item.getLatitude(), item.getLongitude(), item.getStatus(),
+                item.getDistanceKm(), Boolean.TRUE.equals(item.getReservationAvailable())));
+    }
+
+    // 한 회원은 한 지점만 담당할 수 있다. DB UNIQUE 위반을 안내 가능한 오류로 바꾼다.
+    private Branch saveWithBranchAdmin(Branch branch) {
+        try {
+            return branchDataAccess.saveAndFlush(branch);
+        } catch (DataIntegrityViolationException exception) {
+            for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ConstraintViolationException violation
+                        && violation.getConstraintName() != null
+                        && BRANCH_ADMIN_UNIQUE_CONSTRAINTS.contains(violation.getConstraintName())) {
+                    throw new BusinessException(BranchErrorCode.BRANCH_ADMIN_ALREADY_ASSIGNED);
+                }
+            }
+            throw exception;
+        }
+    }
+
+    private BranchInfo withImages(Branch branch) {
+        List<String> photos = branchImages.findByBranchIdOrderBySortOrderAscIdAsc(branch.getId())
+                .stream().map(BranchImage::url).toList();
+        return BranchInfo.from(branch, photos);
+    }
+
+    private Branch findActiveBranch(Long branchId) {
+        return branchDataAccess.findByIdAndDeletedAtIsNull(branchId)
+                .orElseThrow(() -> new BusinessException(BranchErrorCode.BRANCH_NOT_FOUND));
+    }
+}

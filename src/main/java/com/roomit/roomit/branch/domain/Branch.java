@@ -1,0 +1,104 @@
+package com.roomit.roomit.branch.domain;
+
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+
+@Entity
+@Table(name = "branch")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Branch {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "branch_id")
+    private Long id;
+
+    // 이 지점을 담당하는 BRANCH_ADMIN 회원 ID. 아직 담당자가 없으면 null.
+    @Column(name = "branch_admin_member_id", unique = true)
+    private Long branchAdminMemberId;
+
+    @Column(name = "branch_name", nullable = false, length = 100)
+    private String name;
+
+    @Column(nullable = false, length = 300)
+    private String address;
+
+    @Column(name = "phone_number", length = 20)
+    private String phoneNumber;
+
+    @Column(nullable = false, precision = 10, scale = 7)
+    private BigDecimal latitude;
+
+    @Column(nullable = false, precision = 10, scale = 7)
+    private BigDecimal longitude;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private StoreStatus status;
+
+    @Column(name = "created_at", nullable = false)
+    private OffsetDateTime createdAt;
+
+    @Column(name = "updated_at")
+    private OffsetDateTime updatedAt;
+
+    @Column(name = "deleted_at")
+    private OffsetDateTime deletedAt;
+
+    public static Branch create(
+            String name,
+            String address,
+            String phoneNumber,
+            BigDecimal latitude,
+            BigDecimal longitude
+    ) {
+        Branch branch = new Branch();
+        branch.name = name;
+        branch.address = address;
+        branch.phoneNumber = phoneNumber;
+        branch.latitude = latitude;
+        branch.longitude = longitude;
+        branch.status = StoreStatus.OPEN;
+        branch.createdAt = OffsetDateTime.now();
+        return branch;
+    }
+
+    // 주소가 바뀌면 서비스에서 다시 조회한 좌표까지 함께 갱신
+    public void update(String name, String address, String phoneNumber,
+                       BigDecimal latitude, BigDecimal longitude) {
+        this.name = name;
+        this.address = address;
+        this.phoneNumber = phoneNumber;
+        this.latitude = latitude;
+        this.longitude = longitude;
+        this.updatedAt = OffsetDateTime.now();
+    }
+
+    // 운영 상태 변경 시 수정 시각도 함께 기록
+    public void changeStatus(StoreStatus status) {
+        this.status = status;
+        this.updatedAt = OffsetDateTime.now();
+    }
+
+    // 관리자 계정을 배정하거나 null로 해제한다. 역할과 활성 상태 검증은 서비스에서 수행한다.
+    public void assignBranchAdmin(Long memberId) {
+        this.branchAdminMemberId = memberId;
+        this.updatedAt = OffsetDateTime.now();
+    }
+
+    // 실제 행은 지우지 않고 삭제 시각을 기록해 검색에서 제외
+    public void delete() {
+        this.deletedAt = OffsetDateTime.now();
+        this.updatedAt = this.deletedAt;
+    }
+
+    public boolean isManagedBy(Long memberId) {
+        return branchAdminMemberId != null && branchAdminMemberId.equals(memberId);
+    }
+}
