@@ -251,6 +251,11 @@ public class ReservationService {
         LocalDateTime start = startAt.atZoneSameInstant(KST).toLocalDateTime();
         LocalDateTime end = endAt.atZoneSameInstant(KST).toLocalDateTime();
 
+        // 임시/지정 휴무일이면 거절 (요일별 영업시간보다 우선)
+        if (reservationRepository.isBranchHoliday(space.getBranch().getId(), start.toLocalDate())) {
+            throw new BusinessException(ReservationErrorCode.BRANCH_CLOSED_DAY);
+        }
+
         // 시작 날짜의 요일 영업시간 (월요일 1 ~ 일요일 7)
         short dayOfWeek = (short) start.getDayOfWeek().getValue();
         BranchOperatingHour operatingHour = branchOperatingHourDataAccess
@@ -293,5 +298,4 @@ public class ReservationService {
     private boolean isOnTheHour(OffsetDateTime time) {
         return time.getMinute() == 0 && time.getSecond() == 0 && time.getNano() == 0;
     }
-
 }
