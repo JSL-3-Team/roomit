@@ -147,18 +147,31 @@ public class SpaceService {
 
     @Transactional
     public void deleteSpace(Long spaceId) {
-        findActiveSpace(spaceId).delete();
+        deleteWithoutReservation(lockActiveSpace(spaceId));
     }
 
     @Transactional
     public void deleteSpaceForBranchAdmin(Long branchId, Long spaceId, BranchActor actor) {
         // 다른 지점의 ID를 URL에 넣어 공간을 삭제하지 못하도록 두 관계를 모두 검사한다.
         findManageableBranch(branchId, actor);
-        Space space = findActiveSpace(spaceId);
+        Space space = lockActiveSpace(spaceId);
         if (!space.getBranch().getId().equals(branchId)) {
             throw new BusinessException(SpaceErrorCode.SPACE_NOT_FOUND);
         }
-        space.delete();
+        deleteWithoutReservation(space);
+    }
+
+    // 남은 예약이 없을 때만 소프트 삭제한다. 확인하는 사이 예약이 생기지 않도록 잠근 공간을 넘겨야 한다.
+    private void deleteWithoutReservation(Space lockedSpace) {
+        if (spaceDataAccess.existsRemainingReservation(lockedSpace.getId(), OffsetDateTime.now())) {
+            throw new BusinessException(SpaceErrorCode.SPACE_HAS_RESERVATION);
+        }
+        lockedSpace.delete();
+    }
+
+    private Space lockActiveSpace(Long spaceId) {
+        return spaceDataAccess.lockActiveSpace(spaceId)
+                .orElseThrow(() -> new BusinessException(SpaceErrorCode.SPACE_NOT_FOUND));
     }
 
     // ADMIN은 모든 지점, BRANCH_ADMIN은 담당 지점의 공간만 관리할 수 있다.

@@ -22,7 +22,9 @@ public enum BranchErrorCode implements ErrorCode {
     // 담당자로 지정하려는 회원이 없거나, 활성 상태의 BRANCH_ADMIN이 아닌 경우
     INVALID_BRANCH_ADMIN_MEMBER(HttpStatus.BAD_REQUEST, "활성 상태의 지점 관리자(BRANCH_ADMIN) 회원만 지정할 수 있습니다."),
     // 한 회원은 한 지점만 담당할 수 있으므로, 이미 담당 지점이 있는 경우
-    BRANCH_ADMIN_ALREADY_ASSIGNED(HttpStatus.CONFLICT, "해당 회원은 이미 다른 지점의 담당자입니다.");
+    BRANCH_ADMIN_ALREADY_ASSIGNED(HttpStatus.CONFLICT, "해당 회원은 이미 다른 지점의 담당자입니다."),
+    // 아직 끝나지 않은 예약이 있는 지점을 삭제하려는 경우
+    BRANCH_HAS_RESERVATION(HttpStatus.CONFLICT, "예약이 남아 있어 지점을 삭제할 수 없습니다.");
 
     private final HttpStatus status;
     private final String message;

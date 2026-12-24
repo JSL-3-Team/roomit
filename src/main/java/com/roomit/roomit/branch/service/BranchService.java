@@ -25,6 +25,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -127,8 +128,13 @@ BranchService {
     @Transactional
     public void deleteBranch(Long branchId) {
         Branch branch = findActiveBranch(branchId);
+        // 확인하는 사이 새 예약이 생기지 않도록 공간을 먼저 잠근 뒤, 남은 예약이 있으면 삭제를 막는다.
+        List<Space> spaces = spaceDataAccess.lockActiveSpacesInBranch(branchId);
+        if (spaceDataAccess.existsRemainingReservationInBranch(branchId, OffsetDateTime.now())) {
+            throw new BusinessException(BranchErrorCode.BRANCH_HAS_RESERVATION);
+        }
         // 이미 삭제된 공간은 제외해 기존 삭제 시각을 유지한다.
-        spaceDataAccess.findAllByBranch_IdAndDeletedAtIsNull(branchId).forEach(Space::delete);
+        spaces.forEach(Space::delete);
         branch.delete();
     }
 
