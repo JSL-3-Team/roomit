@@ -80,6 +80,12 @@ public class Branch {
         this.updatedAt = OffsetDateTime.now();
     }
 
+    // 전화번호만 변경. 빈 값이면 전화번호 삭제
+    public void changePhoneNumber(String phoneNumber) {
+        this.phoneNumber = phoneNumber == null || phoneNumber.isBlank() ? null : phoneNumber.trim();
+        this.updatedAt = OffsetDateTime.now();
+    }
+
     // 운영 상태 변경 시 수정 시각도 함께 기록
     public void changeStatus(StoreStatus status) {
         this.status = status;

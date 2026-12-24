@@ -2,6 +2,8 @@ package com.roomit.roomit.branch.controller;
 
 import com.roomit.roomit.branch.controller.dto.BranchCreateRequest;
 import com.roomit.roomit.branch.controller.dto.BranchInfo;
+import com.roomit.roomit.branch.controller.dto.BranchPhoneNumberUpdateRequest;
+import com.roomit.roomit.branch.controller.dto.BranchStatusUpdateRequest;
 import com.roomit.roomit.branch.service.BranchActor;
 import com.roomit.roomit.branch.service.BranchImageService;
 import com.roomit.roomit.branch.service.BranchService;
@@ -40,6 +42,28 @@ public class BranchAdminBranchController {
     public ApiResponse<List<BranchInfo>> getManagedBranches(@AuthenticationPrincipal Jwt jwt) {
         return new ApiResponse<>(HttpStatus.OK, "조회에 성공했습니다.",
                 branchService.getManagedBranches(BranchActor.from(jwt)));
+    }
+
+    // 담당 지점의 전화번호 수정. 이름과 주소는 ADMIN만 수정 가능
+    @PatchMapping("/{branchId}/phone-number")
+    @Operation(summary = "내 지점 전화번호 수정", description = "담당 지점의 전화번호를 수정, 값을 비우면 전화번호를 삭제")
+    public ApiResponse<BranchInfo> changePhoneNumber(
+            @PathVariable Long branchId,
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody BranchPhoneNumberUpdateRequest request) {
+        return new ApiResponse<>(HttpStatus.OK, "수정에 성공했습니다.",
+                branchService.changePhoneNumber(branchId, BranchActor.from(jwt), request.phoneNumber()));
+    }
+
+    // 담당 지점의 운영 상태 변경. 폐업 처리와 해제는 ADMIN만 가능
+    @PatchMapping("/{branchId}/status")
+    @Operation(summary = "내 지점 운영 상태 변경", description = "담당 지점을 OPEN(운영 중) 또는 CLOSED(운영 중단)로 변경, TERMINATED(폐업)는 전체 관리자만 가능")
+    public ApiResponse<BranchInfo> changeStatus(
+            @PathVariable Long branchId,
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody BranchStatusUpdateRequest request) {
+        return new ApiResponse<>(HttpStatus.OK, "상태 변경에 성공했습니다.",
+                branchService.changeStatus(branchId, BranchActor.from(jwt), request.status()));
     }
 
     // BRANCH_ADMIN이 등록하면 본인이 담당자가 되고, ADMIN이 등록하면 담당자 미지정 상태로 생성한다.

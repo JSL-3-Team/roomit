@@ -123,6 +123,27 @@ BranchService {
         return withImages(branch);
     }
 
+    // 지점 관리자가 담당 지점의 전화번호를 직접 수정
+    @Transactional
+    public BranchInfo changePhoneNumber(Long branchId, BranchActor actor, String phoneNumber) {
+        Branch branch = findManageableBranch(branchId, actor);
+        branch.changePhoneNumber(phoneNumber);
+        return withImages(branch);
+    }
+
+    // 지점 관리자가 담당 지점의 운영 상태를 직접 변경
+    // 운영 중(OPEN)과 운영 중단(CLOSED)만 바꿀 수 있고, 폐업(TERMINATED) 처리와 해제는 ADMIN만 가능
+    @Transactional
+    public BranchInfo changeStatus(Long branchId, BranchActor actor, StoreStatus status) {
+        Branch branch = findManageableBranch(branchId, actor);
+        boolean termination = status == StoreStatus.TERMINATED || branch.getStatus() == StoreStatus.TERMINATED;
+        if (termination && !actor.admin()) {
+            throw new BusinessException(BranchErrorCode.TERMINATION_ADMIN_ONLY);
+        }
+        branch.changeStatus(status);
+        return withImages(branch);
+    }
+
     // ADMIN이 지점 담당자를 지정한다. memberId가 null이면 지정을 해제한다.
     // 활성 상태의 BRANCH_ADMIN 회원만 담당자가 될 수 있다.
     @Transactional
@@ -198,6 +219,15 @@ BranchService {
         List<String> photos = branchImages.findByBranchIdOrderBySortOrderAscIdAsc(branch.getId())
                 .stream().map(BranchImage::url).toList();
         return BranchInfo.from(branch, photos);
+    }
+
+    // ADMIN은 모든 지점, BRANCH_ADMIN은 담당 지점만 허용
+    private Branch findManageableBranch(Long branchId, BranchActor actor) {
+        Branch branch = findActiveBranch(branchId);
+        if (!actor.canManage(branch)) {
+            throw new BusinessException(BranchErrorCode.BRANCH_ADMIN_REQUIRED);
+        }
+        return branch;
     }
 
     private Branch findActiveBranch(Long branchId) {
