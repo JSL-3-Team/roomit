@@ -14,6 +14,7 @@ public enum ReservationErrorCode implements ErrorCode {
     PAST_RESERVATION_TIME(HttpStatus.BAD_REQUEST, "지난 시간은 예약할 수 없습니다."),
     SPACE_NOT_FOUND(HttpStatus.NOT_FOUND, "스터디룸을 찾을 수 없습니다."),
     SPACE_NOT_AVAILABLE(HttpStatus.CONFLICT, "현재 예약할 수 없는 스터디룸입니다."),
+    BRANCH_NOT_AVAILABLE(HttpStatus.CONFLICT, "현재 예약할 수 없는 지점입니다."),
     HEADCOUNT_EXCEEDED(HttpStatus.BAD_REQUEST, "예약 인원이 스터디룸 수용 인원을 초과합니다."),
     BRANCH_CLOSED_DAY(HttpStatus.BAD_REQUEST, "휴무일에는 예약할 수 없습니다."),
     OUTSIDE_OPERATING_HOURS(HttpStatus.BAD_REQUEST, "영업시간 외에는 예약할 수 없습니다."),

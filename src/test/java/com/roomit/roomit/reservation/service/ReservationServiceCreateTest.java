@@ -2,6 +2,7 @@ package com.roomit.roomit.reservation.service;
 
 import com.roomit.roomit.branch.domain.Branch;
 import com.roomit.roomit.branch.domain.BranchOperatingHour;
+import com.roomit.roomit.branch.domain.StoreStatus;
 import com.roomit.roomit.branch.repository.BranchDataAccess;
 import com.roomit.roomit.branch.repository.BranchOperatingHourDataAccess;
 import com.roomit.roomit.global.exception.BusinessException;
@@ -52,13 +53,12 @@ class ReservationServiceCreateTest {
     @Autowired
     private SpaceDataAccess spaceDataAccess;
 
-    private Branch branch;
-    private LocalDate tomorrow;
-
     @Autowired
     private MemberRepository memberRepository;
 
     private Long memberId;
+    private Branch branch;
+    private LocalDate tomorrow;
 
     @BeforeEach
     void setUp() {
@@ -225,6 +225,41 @@ class ReservationServiceCreateTest {
         assertError(() -> reservationService.create(memberId, space.getId(),
                         at(23), midnight().plusHours(1), 2, null),
                 ReservationErrorCode.OUTSIDE_OPERATING_HOURS);
+    }
+
+    // ===== 지점 상태 =====
+
+    @Test
+    @DisplayName("영업 중단(CLOSED) 지점 -> BRANCH_NOT_AVAILABLE")
+    void closedBranch() {
+        Space space = saveSpace(branch, "방A");
+        branch.changeStatus(StoreStatus.CLOSED);
+
+        assertError(() -> reservationService.create(memberId, space.getId(),
+                        at(10), at(11), 2, null),
+                ReservationErrorCode.BRANCH_NOT_AVAILABLE);
+    }
+
+    @Test
+    @DisplayName("폐점(TERMINATED) 지점 -> BRANCH_NOT_AVAILABLE")
+    void terminatedBranch() {
+        Space space = saveSpace(branch, "방A");
+        branch.changeStatus(StoreStatus.TERMINATED);
+
+        assertError(() -> reservationService.create(memberId, space.getId(),
+                        at(10), at(11), 2, null),
+                ReservationErrorCode.BRANCH_NOT_AVAILABLE);
+    }
+
+    @Test
+    @DisplayName("삭제된 지점 -> BRANCH_NOT_AVAILABLE")
+    void deletedBranch() {
+        Space space = saveSpace(branch, "방A");
+        branch.delete();
+
+        assertError(() -> reservationService.create(memberId, space.getId(),
+                        at(10), at(11), 2, null),
+                ReservationErrorCode.BRANCH_NOT_AVAILABLE);
     }
 
     // ===== 도우미 =====
