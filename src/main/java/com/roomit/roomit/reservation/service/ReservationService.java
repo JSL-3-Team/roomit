@@ -1,6 +1,8 @@
 package com.roomit.roomit.reservation.service;
 
+import com.roomit.roomit.branch.domain.Branch;
 import com.roomit.roomit.branch.domain.BranchOperatingHour;
+import com.roomit.roomit.branch.domain.StoreStatus;
 import com.roomit.roomit.branch.repository.BranchOperatingHourDataAccess;
 import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.global.pagination.Pagination;
@@ -63,6 +65,13 @@ public class ReservationService {
         Space space = reservationRepository.findSpaceForUpdate(spaceId)
                 .orElseThrow(() -> new BusinessException(ReservationErrorCode.SPACE_NOT_FOUND));
 
+        // 방이 속한 지점이 삭제됐거나 영업 중(OPEN)이 아니면 거절
+        // (화면에서 숨겨도 직접 요청이 올 수 있으므로 서버에서도 막음)
+        Branch branch = space.getBranch();
+        if (branch.getDeletedAt() != null || branch.getStatus() != StoreStatus.OPEN) {
+            throw new BusinessException(ReservationErrorCode.BRANCH_NOT_AVAILABLE);
+        }
+
         // 관리자가 막아 둔 방이면 거절
         if (space.getStatus() != SpaceStatus.AVAILABLE) {
             throw new BusinessException(ReservationErrorCode.SPACE_NOT_AVAILABLE);
@@ -98,12 +107,14 @@ public class ReservationService {
         return reservationRepository.expireOverdue(
                 ReservationStatus.PENDING_PAYMENT, ReservationStatus.EXPIRED, OffsetDateTime.now());
     }
+
     // 이용 시간이 끝난 확정 예약을 COMPLETED로 변경 (스케줄러가 10분마다 호출)
     @Transactional
     public int completeFinishedReservations() {
         return reservationRepository.completeFinished(
                 ReservationStatus.CONFIRMED, ReservationStatus.COMPLETED, OffsetDateTime.now());
     }
+
     // 예약 확정: 결제 완료(DONE) 후 결제 쪽에서 호출
     // 예외를 던지지 않고 결과를 돌려줌 -> 결제 쪽은 isSuccess()가 false면 환불
     @Transactional
@@ -240,6 +251,11 @@ public class ReservationService {
         LocalDateTime start = startAt.atZoneSameInstant(KST).toLocalDateTime();
         LocalDateTime end = endAt.atZoneSameInstant(KST).toLocalDateTime();
 
+        // 임시/지정 휴무일이면 거절 (요일별 영업시간보다 우선)
+        if (reservationRepository.isBranchHoliday(space.getBranch().getId(), start.toLocalDate())) {
+            throw new BusinessException(ReservationErrorCode.BRANCH_CLOSED_DAY);
+        }
+
         // 시작 날짜의 요일 영업시간 (월요일 1 ~ 일요일 7)
         short dayOfWeek = (short) start.getDayOfWeek().getValue();
         BranchOperatingHour operatingHour = branchOperatingHourDataAccess
@@ -282,5 +298,4 @@ public class ReservationService {
     private boolean isOnTheHour(OffsetDateTime time) {
         return time.getMinute() == 0 && time.getSecond() == 0 && time.getNano() == 0;
     }
-
 }

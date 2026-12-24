@@ -13,6 +13,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -156,4 +157,14 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
                         @Param("confirmed") ReservationStatus confirmed,
                         @Param("canceled") ReservationStatus canceled,
                         @Param("now") OffsetDateTime now);
+
+    // 그 지점이 해당 날짜를 임시/지정 휴무일로 등록했는지 확인 (branch_holiday 테이블)
+    @Query(value = """
+            select exists(
+                select 1 from branch_holiday
+                where branch_id = :branchId
+                  and holiday_date = :date)
+            """, nativeQuery = true)
+    boolean isBranchHoliday(@Param("branchId") Long branchId,
+                            @Param("date") LocalDate date);
 }

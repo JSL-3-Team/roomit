@@ -2,6 +2,7 @@ package com.roomit.roomit.reservation.service;
 
 import com.roomit.roomit.branch.domain.Branch;
 import com.roomit.roomit.branch.domain.BranchOperatingHour;
+import com.roomit.roomit.branch.domain.StoreStatus;
 import com.roomit.roomit.branch.repository.BranchDataAccess;
 import com.roomit.roomit.branch.repository.BranchOperatingHourDataAccess;
 import com.roomit.roomit.global.exception.BusinessException;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -51,6 +53,9 @@ class ReservationServiceCreateTest {
 
     @Autowired
     private SpaceDataAccess spaceDataAccess;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private Branch branch;
     private LocalDate tomorrow;
@@ -184,6 +189,29 @@ class ReservationServiceCreateTest {
     }
 
     @Test
+    @DisplayName("임시/지정 휴무일 -> BRANCH_CLOSED_DAY (요일상 영업일이어도)")
+    void branchHoliday() {
+        Space space = saveSpace(branch, "방N");
+        saveHoliday(tomorrow);
+
+        assertError(() -> reservationService.create(memberId, space.getId(),
+                        at(14), at(15), 2, null),
+                ReservationErrorCode.BRANCH_CLOSED_DAY);
+    }
+
+    @Test
+    @DisplayName("다른 날짜의 휴무일은 예약에 영향 없음")
+    void holidayOnOtherDate() {
+        Space space = saveSpace(branch, "방O");
+        saveHoliday(tomorrow.plusDays(1));
+
+        Reservation reservation = reservationService.create(memberId, space.getId(),
+                at(14), at(15), 2, null);
+
+        assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.PENDING_PAYMENT);
+    }
+
+    @Test
     @DisplayName("영업시간이 등록 안 된 지점 -> BRANCH_CLOSED_DAY")
     void noOperatingHours() {
         Branch emptyBranch = saveBranch("영업시간 없는 지점");
@@ -227,6 +255,41 @@ class ReservationServiceCreateTest {
                 ReservationErrorCode.OUTSIDE_OPERATING_HOURS);
     }
 
+    // ===== 지점 상태 =====
+
+    @Test
+    @DisplayName("영업 중단(CLOSED) 지점 -> BRANCH_NOT_AVAILABLE")
+    void closedBranch() {
+        Space space = saveSpace(branch, "방A");
+        branch.changeStatus(StoreStatus.CLOSED);
+
+        assertError(() -> reservationService.create(memberId, space.getId(),
+                        at(10), at(11), 2, null),
+                ReservationErrorCode.BRANCH_NOT_AVAILABLE);
+    }
+
+    @Test
+    @DisplayName("폐점(TERMINATED) 지점 -> BRANCH_NOT_AVAILABLE")
+    void terminatedBranch() {
+        Space space = saveSpace(branch, "방A");
+        branch.changeStatus(StoreStatus.TERMINATED);
+
+        assertError(() -> reservationService.create(memberId, space.getId(),
+                        at(10), at(11), 2, null),
+                ReservationErrorCode.BRANCH_NOT_AVAILABLE);
+    }
+
+    @Test
+    @DisplayName("삭제된 지점 -> BRANCH_NOT_AVAILABLE")
+    void deletedBranch() {
+        Space space = saveSpace(branch, "방A");
+        branch.delete();
+
+        assertError(() -> reservationService.create(memberId, space.getId(),
+                        at(10), at(11), 2, null),
+                ReservationErrorCode.BRANCH_NOT_AVAILABLE);
+    }
+
     // ===== 도우미 =====
 
     // 내일(한국 시간) hour시 정각
@@ -246,6 +309,12 @@ class ReservationServiceCreateTest {
 
     private Space saveSpace(Branch target, String name) {
         return spaceDataAccess.saveAndFlush(Space.create(target, name, CAPACITY, PRICE_HOUR));
+    }
+
+    // 테스트 지점에 휴무일 등록 (테스트 끝나면 되돌려짐)
+    private void saveHoliday(LocalDate date) {
+        jdbcTemplate.update("insert into branch_holiday (branch_id, holiday_date) values (?, ?)",
+                branch.getId(), date);
     }
 
     // 특정 날짜 요일의 영업시간 바꾸기
