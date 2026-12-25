@@ -94,6 +94,8 @@ public class Branch {
 
     // 실제 행은 지우지 않고 삭제 시각을 기록해 검색에서 제외
     public void delete() {
+        // 담당자 연결을 해제해, 그 회원을 다른 지점에 지정할 수 있게 한다. 회원 계정과 권한은 그대로 둔다.
+        this.branchAdminMemberId = null;
         this.deletedAt = OffsetDateTime.now();
         this.updatedAt = this.deletedAt;
     }
