@@ -9,6 +9,7 @@ import com.roomit.roomit.review.controller.dto.ReviewCreateRequest;
 import com.roomit.roomit.review.controller.dto.ReviewResponse;
 import com.roomit.roomit.review.controller.dto.ReviewUpdateRequest;
 import com.roomit.roomit.review.domain.Review;
+import com.roomit.roomit.review.service.ReviewImageService;
 import com.roomit.roomit.review.service.ReviewService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -30,6 +31,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+import java.util.Map;
+
 @Tag(name = "리뷰", description = "리뷰 작성, 조회, 수정, 삭제 API (로그인한 회원)")
 @RestController
 @RequiredArgsConstructor
@@ -37,6 +41,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ReviewController {
 
     private final ReviewService reviewService;
+    private final ReviewImageService reviewImageService;
 
     @Operation(summary = "리뷰 작성",
             description = "본인 예약 중 이용이 끝난 예약에만, 이용 종료 후 5일 안에 작성 가능. "
@@ -64,9 +69,13 @@ public class ReviewController {
             @RequestParam(name = "page", defaultValue = Pagination.DEFAULT_PAGE) int page,
             @RequestParam(name = "size", defaultValue = Pagination.DEFAULT_SIZE) int size) {
 
-        Page<ReviewResponse> result = reviewService
-                .findMyReviews(currentMemberId(jwt), page, size)
-                .map(ReviewResponse::from);
+        Page<Review> reviews = reviewService.findMyReviews(currentMemberId(jwt), page, size);
+
+        Map<Long, List<String>> images = reviewImageService.findUrls(
+                reviews.getContent().stream().map(Review::getId).toList());
+
+        Page<ReviewResponse> result = reviews.map(review -> ReviewResponse.from(
+                review, images.getOrDefault(review.getId(), List.of())));
 
         return new ApiResponse<>(HttpStatus.OK, "조회에 성공했습니다.", PageResponse.from(result));
     }
@@ -84,7 +93,11 @@ public class ReviewController {
         Review updated = reviewService.update(
                 id, currentMemberId(jwt), request.score(), request.comment());
 
-        return new ApiResponse<>(HttpStatus.OK, "리뷰가 수정되었습니다.", ReviewResponse.from(updated));
+        List<String> images = reviewImageService.findUrls(List.of(id))
+                .getOrDefault(id, List.of());
+
+        return new ApiResponse<>(HttpStatus.OK, "리뷰가 수정되었습니다.",
+                ReviewResponse.from(updated, images));
     }
 
     @Operation(summary = "내 리뷰 삭제",

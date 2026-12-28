@@ -7,7 +7,9 @@ import com.roomit.roomit.global.response.PageResponse;
 import com.roomit.roomit.member.exception.MemberErrorCode;
 import com.roomit.roomit.review.controller.dto.BranchReviewResponse;
 import com.roomit.roomit.review.controller.dto.ReviewSummaryResponse;
+import com.roomit.roomit.review.service.ReviewImageService;
 import com.roomit.roomit.review.service.ReviewService;
+import com.roomit.roomit.review.service.dto.ReviewWithAuthor;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -22,6 +24,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+import java.util.Map;
+
 @Tag(name = "지점 리뷰", description = "지점별 리뷰 목록, 평균 별점 조회 API (로그인한 회원)")
 @RestController
 @RequiredArgsConstructor
@@ -29,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class BranchReviewController {
 
     private final ReviewService reviewService;
+    private final ReviewImageService reviewImageService;
 
     @Operation(summary = "지점 리뷰 목록 조회",
             description = "삭제된 리뷰는 제외, 최신순. 작성자 이름은 첫 글자만 보여 줌(예: 홍**). "
@@ -42,9 +48,14 @@ public class BranchReviewController {
             @RequestParam(name = "size", defaultValue = Pagination.DEFAULT_SIZE) int size) {
 
         Long memberId = currentMemberId(jwt);
-        Page<BranchReviewResponse> result = reviewService
-                .findBranchReviews(branchId, page, size)
-                .map(row -> BranchReviewResponse.from(row, memberId));
+        Page<ReviewWithAuthor> rows = reviewService.findBranchReviews(branchId, page, size);
+
+        // 이 페이지 리뷰들의 사진을 한 번에 조회 (리뷰마다 따로 조회하지 않음)
+        Map<Long, List<String>> images = reviewImageService.findUrls(
+                rows.getContent().stream().map(row -> row.review().getId()).toList());
+
+        Page<BranchReviewResponse> result = rows.map(row -> BranchReviewResponse.from(
+                row, memberId, images.getOrDefault(row.review().getId(), List.of())));
 
         return new ApiResponse<>(HttpStatus.OK, "조회에 성공했습니다.", PageResponse.from(result));
     }
