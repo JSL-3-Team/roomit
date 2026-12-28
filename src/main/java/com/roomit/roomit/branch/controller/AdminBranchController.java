@@ -1,5 +1,6 @@
 package com.roomit.roomit.branch.controller;
 
+import com.roomit.roomit.branch.controller.dto.BranchAdminMemberInfo;
 import com.roomit.roomit.branch.controller.dto.BranchAdminMemberUpdateRequest;
 import com.roomit.roomit.branch.controller.dto.BranchInfo;
 import com.roomit.roomit.branch.controller.dto.BranchStatusUpdateRequest;
@@ -43,6 +44,13 @@ public class AdminBranchController {
                                                 @Valid @RequestBody BranchStatusUpdateRequest request) {
         return new ApiResponse<>(HttpStatus.OK, "상태 변경에 성공했습니다.",
                 branchService.changeStatus(branchId, request.status()));
+    }
+
+    // 현재 담당자 조회. 담당자의 회원 ID는 공개하지 않도록 손님용 지점 조회가 아니라 ADMIN 전용 API로 제공한다.
+    @GetMapping("/{branchId}/admin-member")
+    @Operation(summary = "지점 담당자 조회", description = "지점의 현재 담당자 회원 ID를 조회합니다. 담당자가 없으면 branchAdminMemberId가 null입니다.")
+    public ApiResponse<BranchAdminMemberInfo> getBranchAdmin(@PathVariable Long branchId) {
+        return new ApiResponse<>(HttpStatus.OK, "조회에 성공했습니다.", branchService.getBranchAdmin(branchId));
     }
 
     // 담당 지점 관리자를 지정하거나 해제
