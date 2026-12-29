@@ -15,6 +15,9 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -48,7 +51,7 @@ public class SecurityConfig {
         var protectedPaths = new OrRequestMatcher(admin, branchAdmin, user);
         DefaultBearerTokenResolver bearerTokens = new DefaultBearerTokenResolver();
         AuthenticationEntryPoint authenticationEntryPoint = (request, response, exception) ->
-                writeSecurityError(response, jsonMapper, GlobalErrorCode.UNAUTHORIZED);
+                writeSecurityError(response, jsonMapper, authenticationErrorCode(exception));
         AccessDeniedHandler accessDeniedHandler = (request, response, exception) ->
                 writeSecurityError(response, jsonMapper, GlobalErrorCode.FORBIDDEN);
         return http
@@ -73,6 +76,26 @@ public class SecurityConfig {
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())))
                 .build();
+    }
+
+    private static GlobalErrorCode authenticationErrorCode(org.springframework.security.core.AuthenticationException exception) {
+        Throwable cause = exception;
+        while (cause != null) {
+            if (cause instanceof OAuth2AuthenticationException oauth2Exception
+                    && isTokenVersionChanged(oauth2Exception.getError())) {
+                return GlobalErrorCode.TOKEN_VERSION_CHANGED;
+            }
+            if (cause instanceof JwtValidationException validationException
+                    && validationException.getErrors().stream().anyMatch(SecurityConfig::isTokenVersionChanged)) {
+                return GlobalErrorCode.TOKEN_VERSION_CHANGED;
+            }
+            cause = cause.getCause();
+        }
+        return GlobalErrorCode.UNAUTHORIZED;
+    }
+
+    private static boolean isTokenVersionChanged(OAuth2Error error) {
+        return "token_version_changed".equals(error.getErrorCode());
     }
 
     private static void writeSecurityError(

@@ -41,7 +41,7 @@ class AccessTokenDenylistTests {
     void revokedJwtIsRejectedAndRedisExpiresTheEntryAtTokenExpiry() {
         Member member = memberRepository.saveAndFlush(new Member(
                 UUID.randomUUID() + "@example.com", "Member", "unused-password-hash", null));
-        var token = tokenService.issueAccessToken(member.getId(), member.getRole().name());
+        var token = tokenService.issueAccessToken(member.getId(), member.getRole().name(), 0L);
         String key = "member:access:revoked:" + token.getId();
         try {
             decoder.decode(token.getTokenValue());

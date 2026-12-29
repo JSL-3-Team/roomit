@@ -28,9 +28,9 @@ public class RefreshTokenRepository {
      * 로그인 시 회원 ID와 리프레시 토큰 해시를 저장하고 세션의 만료 시간을 설정한다.
      * 세션 ID가 이미 사용 중이거나 Redis에서 생성 성공을 확인할 수 없으면 예외를 던진다.
      */
-    public void issue(String sessionId, long memberId, String token, Duration lifetime) {
+    public void issue(String sessionId, long memberId, String token, long tokenVersion, Duration lifetime) {
         Long result = redis.execute(ISSUE, List.of(key(sessionId)),
-                Long.toString(memberId), hash(token), Long.toString(lifetime.toSeconds()));
+                Long.toString(memberId), hash(token), Long.toString(tokenVersion), Long.toString(lifetime.toSeconds()));
         if (!Long.valueOf(1).equals(result)) {
             throw new IllegalStateException("Could not create refresh token session");
         }
@@ -41,6 +41,12 @@ public class RefreshTokenRepository {
      */
     public Optional<Long> findMemberId(String sessionId) {
         return Optional.ofNullable(redis.<String, String>opsForHash().get(key(sessionId), "memberId"))
+                .map(Long::valueOf);
+    }
+
+    /** 세션에 저장된 토큰 버전을 조회한다. */
+    public Optional<Long> findTokenVersion(String sessionId) {
+        return Optional.ofNullable(redis.<String, String>opsForHash().get(key(sessionId), "tokenVersion"))
                 .map(Long::valueOf);
     }
 
