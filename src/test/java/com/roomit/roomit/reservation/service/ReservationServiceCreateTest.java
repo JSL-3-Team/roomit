@@ -30,6 +30,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
@@ -290,11 +291,88 @@ class ReservationServiceCreateTest {
                 ReservationErrorCode.BRANCH_NOT_AVAILABLE);
     }
 
+    // ===== 4주 제한 =====
+
+    @Test
+    @DisplayName("27일 뒤(4주의 마지막 날)는 예약 가능")
+    void lastDayOfPeriod() {
+        Space space = saveSpace(branch, "방P");
+        LocalDate lastDay = LocalDate.now(KST).plusDays(27);
+
+        Reservation reservation = reservationService.create(memberId, space.getId(),
+                at(lastDay, 14), at(lastDay, 15), 2, null);
+
+        assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.PENDING_PAYMENT);
+    }
+
+    @Test
+    @DisplayName("28일 뒤 -> RESERVATION_PERIOD_EXCEEDED")
+    void overPeriod() {
+        Space space = saveSpace(branch, "방Q");
+        LocalDate overDay = LocalDate.now(KST).plusDays(28);
+
+        assertError(() -> reservationService.create(memberId, space.getId(),
+                        at(overDay, 14), at(overDay, 15), 2, null),
+                ReservationErrorCode.RESERVATION_PERIOD_EXCEEDED);
+    }
+
+    // ===== 남은 예약이 있으면 막기 =====
+
+    @Test
+    @DisplayName("지점에 남은 예약이 있으면 ACTIVE_RESERVATION_EXISTS")
+    void branchHasReservation() {
+        Space space = saveSpace(branch, "방R");
+        reservationService.create(memberId, space.getId(), at(14), at(15), 2, null);
+
+        assertError(() -> reservationService.ensureNoActiveReservationsInBranch(branch.getId()),
+                ReservationErrorCode.ACTIVE_RESERVATION_EXISTS);
+    }
+
+    @Test
+    @DisplayName("방에 남은 예약이 있으면 ACTIVE_RESERVATION_EXISTS")
+    void spaceHasReservation() {
+        Space space = saveSpace(branch, "방S");
+        reservationService.create(memberId, space.getId(), at(14), at(15), 2, null);
+
+        assertError(() -> reservationService.ensureNoActiveReservationsInSpace(space.getId()),
+                ReservationErrorCode.ACTIVE_RESERVATION_EXISTS);
+    }
+
+    @Test
+    @DisplayName("예약이 있는 날은 막고, 없는 날은 통과")
+    void dateHasReservation() {
+        Space space = saveSpace(branch, "방T");
+        reservationService.create(memberId, space.getId(), at(14), at(15), 2, null);
+
+        assertError(() -> reservationService.ensureNoActiveReservationsOnDate(branch.getId(), tomorrow),
+                ReservationErrorCode.ACTIVE_RESERVATION_EXISTS);
+        assertThatCode(() -> reservationService.ensureNoActiveReservationsOnDate(
+                branch.getId(), tomorrow.plusDays(1)))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("취소한 예약만 있으면 통과")
+    void canceledReservationDoesNotBlock() {
+        Space space = saveSpace(branch, "방U");
+        Reservation reservation = reservationService.create(memberId, space.getId(),
+                at(14), at(15), 2, null);
+        reservationService.cancelMyReservation(reservation.getId(), memberId);
+
+        assertThatCode(() -> reservationService.ensureNoActiveReservationsInBranch(branch.getId()))
+                .doesNotThrowAnyException();
+    }
+
     // ===== 도우미 =====
 
     // 내일(한국 시간) hour시 정각
     private OffsetDateTime at(int hour) {
-        return tomorrow.atTime(hour, 0).atZone(KST).toOffsetDateTime();
+        return at(tomorrow, hour);
+    }
+
+    // 원하는 날짜(한국 시간) hour시 정각
+    private OffsetDateTime at(LocalDate date, int hour) {
+        return date.atTime(hour, 0).atZone(KST).toOffsetDateTime();
     }
 
     // 내일 24:00 = 모레 00:00

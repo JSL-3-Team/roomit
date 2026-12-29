@@ -35,6 +35,63 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
             """)
     Optional<Space> findSpaceForUpdate(@Param("spaceId") Long spaceId);
 
+    // 지점의 모든 방을 잠금 (폐점·삭제·휴무일 등록 중에 새 예약이 끼어들지 못하게)
+    // id 순서로 잠가서 서로 기다리다 멈추는 상황(교착)을 줄임
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select s from Space s
+            where s.branch.id = :branchId
+              and s.deletedAt is null
+            order by s.id
+            """)
+    List<Space> findBranchSpacesForUpdate(@Param("branchId") Long branchId);
+
+    // 지점에 남아 있는 예약이 있는지
+    // 남은 예약 = 아직 안 끝났고, 확정 또는 (결제 대기이면서 만료 전)
+    @Query("""
+            select count(r) > 0 from Reservation r, Space s
+            where r.spaceId = s.id
+              and s.branch.id = :branchId
+              and r.endAt > :now
+              and (r.status = :confirmed
+                   or (r.status = :pending and r.expiresAt > :now))
+            """)
+    boolean existsActiveInBranch(@Param("branchId") Long branchId,
+                                 @Param("confirmed") ReservationStatus confirmed,
+                                 @Param("pending") ReservationStatus pending,
+                                 @Param("now") OffsetDateTime now);
+
+    // 방에 남아 있는 예약이 있는지
+    @Query("""
+            select count(r) > 0 from Reservation r
+            where r.spaceId = :spaceId
+              and r.endAt > :now
+              and (r.status = :confirmed
+                   or (r.status = :pending and r.expiresAt > :now))
+            """)
+    boolean existsActiveInSpace(@Param("spaceId") Long spaceId,
+                                @Param("confirmed") ReservationStatus confirmed,
+                                @Param("pending") ReservationStatus pending,
+                                @Param("now") OffsetDateTime now);
+
+    // 지점의 특정 기간(from ~ to)에 남아 있는 예약이 있는지 (휴무일 등록용)
+    @Query("""
+            select count(r) > 0 from Reservation r, Space s
+            where r.spaceId = s.id
+              and s.branch.id = :branchId
+              and r.startAt < :to
+              and r.endAt > :from
+              and r.endAt > :now
+              and (r.status = :confirmed
+                   or (r.status = :pending and r.expiresAt > :now))
+            """)
+    boolean existsActiveInBranchBetween(@Param("branchId") Long branchId,
+                                        @Param("from") OffsetDateTime from,
+                                        @Param("to") OffsetDateTime to,
+                                        @Param("confirmed") ReservationStatus confirmed,
+                                        @Param("pending") ReservationStatus pending,
+                                        @Param("now") OffsetDateTime now);
+
     // 같은 방에서 시간이 겹치고, 시간을 막고 있는 예약이 있는지
     // 시간을 막는 예약 = 확정 또는 (결제 대기이면서 아직 만료 전)
     @Query("""

@@ -20,6 +20,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
@@ -36,6 +37,7 @@ import java.util.List;
 public class ReservationService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    // 오늘을 포함해 4주(28일)까지 예약 가능
     private static final int RESERVED_TIME_WEEKS = 4;
     // 자정(24:00)까지 영업하는 날은 닫는 시간을 23:59:59로 등록하기로 함
     private static final LocalTime MIDNIGHT_CLOSE = LocalTime.of(23, 59, 59);
@@ -58,6 +60,7 @@ public class ReservationService {
         if (startAt.isBefore(now)) {
             throw new BusinessException(ReservationErrorCode.PAST_RESERVATION_TIME);
         }
+        validateReservationPeriod(startAt);
 
         // 공간 조회 + 잠금 (동시성 제어): 없거나 삭제된 공간이면 404
         // 같은 방을 동시에 예약하면 먼저 잠근 요청이 끝날 때까지 나머지는 여기서 기다림
@@ -99,6 +102,42 @@ public class ReservationService {
 
         return reservationRepository.save(Reservation.createPending(
                 memberId, spaceId, startAt, endAt, headcount, memo, pricePerHour, totalPrice));
+    }
+
+    // ===== 남은 예약이 있으면 막기 (지점·공간·휴무일 코드에서 호출) =====
+    // MANDATORY: 호출하는 쪽의 트랜잭션 안에서만 실행됨
+    // → 방 잠금이 폐점·삭제·휴무일 저장이 끝날 때까지 유지됨
+
+    // 지점 폐점, 지점 삭제 전에 호출
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void ensureNoActiveReservationsInBranch(Long branchId) {
+        reservationRepository.findBranchSpacesForUpdate(branchId);
+        if (reservationRepository.existsActiveInBranch(branchId,
+                ReservationStatus.CONFIRMED, ReservationStatus.PENDING_PAYMENT, OffsetDateTime.now())) {
+            throw new BusinessException(ReservationErrorCode.ACTIVE_RESERVATION_EXISTS);
+        }
+    }
+
+    // 방 삭제 전에 호출
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void ensureNoActiveReservationsInSpace(Long spaceId) {
+        reservationRepository.findSpaceForUpdate(spaceId);
+        if (reservationRepository.existsActiveInSpace(spaceId,
+                ReservationStatus.CONFIRMED, ReservationStatus.PENDING_PAYMENT, OffsetDateTime.now())) {
+            throw new BusinessException(ReservationErrorCode.ACTIVE_RESERVATION_EXISTS);
+        }
+    }
+
+    // 휴무일 등록 전에 호출
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void ensureNoActiveReservationsOnDate(Long branchId, LocalDate date) {
+        reservationRepository.findBranchSpacesForUpdate(branchId);
+        OffsetDateTime from = date.atStartOfDay(KST).toOffsetDateTime();
+        OffsetDateTime to = date.plusDays(1).atStartOfDay(KST).toOffsetDateTime();
+        if (reservationRepository.existsActiveInBranchBetween(branchId, from, to,
+                ReservationStatus.CONFIRMED, ReservationStatus.PENDING_PAYMENT, OffsetDateTime.now())) {
+            throw new BusinessException(ReservationErrorCode.ACTIVE_RESERVATION_EXISTS);
+        }
     }
 
     // 만료 시각이 지난 결제 대기 예약을 EXPIRED로 변경 (스케줄러가 1분마다 호출)
@@ -241,6 +280,17 @@ public class ReservationService {
                 : Sort.by(Sort.Order.desc("startAt"), Sort.Order.desc("id"));
 
         return Pagination.pageable(page, size, sort);
+    }
+
+    // 4주 제한: 오늘(한국 시간)부터 28일 안에 시작하는 예약만 가능
+    private void validateReservationPeriod(OffsetDateTime startAt) {
+        OffsetDateTime limit = LocalDate.now(KST)
+                .plusWeeks(RESERVED_TIME_WEEKS)
+                .atStartOfDay(KST)
+                .toOffsetDateTime();
+        if (!startAt.isBefore(limit)) {
+            throw new BusinessException(ReservationErrorCode.RESERVATION_PERIOD_EXCEEDED);
+        }
     }
 
     // 영업시간 확인: 예약이 그 요일 영업시간 안에 들어가는지
