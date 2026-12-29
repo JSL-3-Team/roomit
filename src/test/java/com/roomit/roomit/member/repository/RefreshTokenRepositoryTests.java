@@ -45,8 +45,9 @@ class RefreshTokenRepositoryTests {
 
     @Test
     void rotatesAndRenewsExpiryThenRevokesTheSessionOnReuse() {
-        repository.issue(sessionId, 42L, "original", REFRESH_LIFETIME);
+        repository.issue(sessionId, 42L, "original", 0L, REFRESH_LIFETIME);
         assertEquals(Optional.of(42L), repository.findMemberId(sessionId));
+        assertEquals(Optional.of(0L), repository.findTokenVersion(sessionId));
         Object originalHash = redis.opsForHash().get(key, "current");
         assertNotEquals("original", originalHash);
         assertTrue(redis.expire(key, Duration.ofHours(1)));
@@ -68,7 +69,7 @@ class RefreshTokenRepositoryTests {
 
     @Test
     void givesLegacyRecordsAnExpiryAndRejectsExpiredRecordsWithoutRevokingTheSession() {
-        repository.issue(sessionId, 42L, "legacy-token", REFRESH_LIFETIME);
+        repository.issue(sessionId, 42L, "legacy-token", 0L, REFRESH_LIFETIME);
         String legacyUsedField = "used:" + redis.opsForHash().get(key, "current");
         assertTrue(repository.rotate(sessionId, "legacy-token", "current-token", REFRESH_LIFETIME));
 
@@ -87,7 +88,7 @@ class RefreshTokenRepositoryTests {
 
     @Test
     void concurrentUsesOfTheSameTokenCanRotateOnlyOnce() throws Exception {
-        repository.issue(sessionId, 42L, "original", REFRESH_LIFETIME);
+        repository.issue(sessionId, 42L, "original", 0L, REFRESH_LIFETIME);
         CountDownLatch start = new CountDownLatch(1);
 
         try (var executor = Executors.newFixedThreadPool(2)) {
@@ -108,7 +109,7 @@ class RefreshTokenRepositoryTests {
 
     @Test
     void logoutRevokesWithAKnownTokenEvenAfterAnotherRequestRotatesIt() {
-        repository.issue(sessionId, 42L, "original", REFRESH_LIFETIME);
+        repository.issue(sessionId, 42L, "original", 0L, REFRESH_LIFETIME);
         assertTrue(repository.rotate(sessionId, "original", "replacement", REFRESH_LIFETIME));
         repository.revoke(sessionId, "unknown");
         assertEquals(Optional.of(42L), repository.findMemberId(sessionId));

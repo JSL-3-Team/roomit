@@ -1,8 +1,10 @@
 package com.roomit.roomit.member.service;
 
 import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.global.exception.GlobalErrorCode;
 import com.roomit.roomit.global.security.AccessTokenDenylist;
 import com.roomit.roomit.global.security.JwtTokenService;
+import com.roomit.roomit.global.security.MemberTokenVersionRepository;
 import com.roomit.roomit.member.domain.Member;
 import com.roomit.roomit.member.exception.MemberErrorCode;
 import com.roomit.roomit.member.repository.RefreshTokenRepository;
@@ -34,13 +36,15 @@ public class MemberTokenService {
     private final AccessTokenDenylist accessTokenDenylist;
     private final RefreshTokenRepository refreshTokenRepository;
     private final MemberService memberService;
+    private final MemberTokenVersionRepository tokenVersions;
 
     public Tokens issue(Member member) {
         String sessionId = UUID.randomUUID().toString().replace("-", "");
-        Jwt accessToken = jwtTokenService.issueAccessToken(member.getId(), member.getRole().name());
-        String refreshToken = newRefreshToken(sessionId);
         try {
-            refreshTokenRepository.issue(sessionId, member.getId(), refreshToken, REFRESH_TOKEN_LIFETIME);
+            long tokenVersion = tokenVersions.get(member.getId());
+            Jwt accessToken = jwtTokenService.issueAccessToken(member.getId(), member.getRole().name(), tokenVersion);
+            String refreshToken = newRefreshToken(sessionId);
+            refreshTokenRepository.issue(sessionId, member.getId(), refreshToken, tokenVersion, REFRESH_TOKEN_LIFETIME);
             return new Tokens(accessToken, refreshToken, REFRESH_TOKEN_LIFETIME);
         } catch (DataAccessException exception) {
             log.warn("리프레시 토큰 저장에 실패했습니다.", exception);
@@ -56,8 +60,15 @@ public class MemberTokenService {
         try {
             long memberId = refreshTokenRepository.findMemberId(sessionId)
                     .orElseThrow(() -> new BusinessException(MemberErrorCode.INVALID_REFRESH_TOKEN));
+            long sessionVersion = refreshTokenRepository.findTokenVersion(sessionId)
+                    .orElseThrow(() -> new BusinessException(MemberErrorCode.INVALID_REFRESH_TOKEN));
+            long currentVersion = tokenVersions.get(memberId);
+            if (sessionVersion != currentVersion) {
+                refreshTokenRepository.revoke(sessionId, refreshToken);
+                throw new BusinessException(GlobalErrorCode.TOKEN_VERSION_CHANGED);
+            }
             Member member = memberService.getActiveMember(memberId);
-            Jwt accessToken = jwtTokenService.issueAccessToken(memberId, member.getRole().name());
+            Jwt accessToken = jwtTokenService.issueAccessToken(memberId, member.getRole().name(), currentVersion);
             String nextToken = newRefreshToken(sessionId);
             if (!refreshTokenRepository.rotate(sessionId, refreshToken, nextToken, REFRESH_TOKEN_LIFETIME)) {
                 throw new BusinessException(MemberErrorCode.INVALID_REFRESH_TOKEN);

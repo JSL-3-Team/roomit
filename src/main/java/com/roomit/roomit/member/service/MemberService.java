@@ -2,6 +2,7 @@ package com.roomit.roomit.member.service;
 
 import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.global.pagination.Pagination;
+import com.roomit.roomit.global.security.MemberTokenVersionRepository;
 import com.roomit.roomit.member.domain.Member;
 import com.roomit.roomit.member.domain.MemberState;
 import com.roomit.roomit.member.domain.MemberRole;
@@ -32,6 +33,7 @@ public class MemberService {
     private final MemberRepository memberRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailVerificationService emailVerificationService;
+    private final MemberTokenVersionRepository tokenVersions;
 
     public Member login(String email, String password) {
         if (password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
@@ -89,7 +91,11 @@ public class MemberService {
     public Member updateMember(long memberId, String name, String phoneNumber, MemberRole role, MemberState state) {
         Member member = memberRepository.findByIdForUpdate(memberId)
                 .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
+        boolean roleChanged = role != null && role != member.getRole();
         member.updateByAdmin(name, phoneNumber, role, state);
+        if (roleChanged) {
+            tokenVersions.increment(memberId);
+        }
         return member;
     }
 

@@ -48,7 +48,7 @@ class MemberProfilePersistenceTests {
         Member member = memberRepository.saveAndFlush(new Member(
                 UUID.randomUUID() + "@example.com", "Member", passwordEncoder.encode(PASSWORD), "010-1111-2222"));
         long memberId = member.getId();
-        String token = jwtTokenService.issueAccessToken(memberId, member.getRole().name()).getTokenValue();
+        String token = jwtTokenService.issueAccessToken(memberId, member.getRole().name(), 0L).getTokenValue();
         jwtDecoder.decode(token);
 
         memberService.updateProfile(memberId, PASSWORD, "새 이름", null, null);
