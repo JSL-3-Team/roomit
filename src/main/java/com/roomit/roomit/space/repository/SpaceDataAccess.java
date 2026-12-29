@@ -29,6 +29,19 @@ public interface SpaceDataAccess extends JpaRepository<Space, Long> {
     @Query("select s from Space s where s.branch.id = :branchId and s.deletedAt is null order by s.id")
     List<Space> lockActiveSpacesInBranch(@Param("branchId") Long branchId);
 
+    // 지점의 모든 공간에 남아 있는 예약. 운영시간을 바꿀 때 벗어나는 예약이 있는지 확인하는 데 쓴다.
+    // 남은 예약 = 이용이 끝나지 않았고, 확정됐거나 결제 시간이 남은 결제 대기 예약
+    @Query("""
+            select r from Reservation r
+            where r.spaceId in (select s.id from Space s where s.branch.id = :branchId)
+              and r.endAt > :now
+              and (r.status = com.roomit.roomit.reservation.domain.ReservationStatus.CONFIRMED
+                   or (r.status = com.roomit.roomit.reservation.domain.ReservationStatus.PENDING_PAYMENT
+                       and r.expiresAt > :now))
+            """)
+    List<Reservation> findRemainingReservationsInBranch(@Param("branchId") Long branchId,
+                                                        @Param("now") OffsetDateTime now);
+
     // 선택한 날짜에 겹치는 결제 진행 중 또는 확정된 예약을 찾음.
     @Query("""
             select r from Reservation r
