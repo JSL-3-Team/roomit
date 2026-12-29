@@ -96,6 +96,8 @@ BranchService {
                 coordinates.latitude(),
                 coordinates.longitude()
         );
+        // 상세주소(층, 호수)는 좌표 검색에 쓰지 않고 따로 저장한다. 함께 검색하면 주소를 찾지 못할 수 있다.
+        branch.changeAddressDetail(request.addressDetail());
         // 지점 관리자가 등록하면 본인을 담당자로 저장한다. ADMIN은 여러 지점을 등록할 수 있도록 미지정으로 둔다.
         if (!actor.admin()) {
             branch.assignBranchAdmin(actor.memberId());
@@ -119,6 +121,7 @@ BranchService {
         KakaoLocalClient.Coordinates coordinates = kakaoLocalClient.findCoordinates(request.address());
         branch.update(request.name(), request.address(), request.phoneNumber(),
                 coordinates.latitude(), coordinates.longitude());
+        branch.changeAddressDetail(request.addressDetail());
         return withImages(branch);
     }
 
