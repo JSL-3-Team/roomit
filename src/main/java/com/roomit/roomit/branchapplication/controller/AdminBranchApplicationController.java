@@ -49,7 +49,7 @@ public class AdminBranchApplicationController {
 
     @Operation(summary = "신청 승인",
             description = "회원 권한을 BRANCH_ADMIN으로 바꾸고, 지점을 골라 신청했으면 담당자로 지정. "
-                    + "회원은 토큰을 갱신하거나 다시 로그인해야 새 권한이 적용됨")
+                    + "회원의 기존 토큰은 무효가 되므로 다시 로그인해야 함")
     @PostMapping("/{applicationId}/approve")
     public ApiResponse<Void> approve(@PathVariable("applicationId") Long applicationId,
                                      @AuthenticationPrincipal Jwt jwt) {

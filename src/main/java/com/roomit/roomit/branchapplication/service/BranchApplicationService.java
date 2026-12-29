@@ -15,6 +15,7 @@ import com.roomit.roomit.member.domain.MemberRole;
 import com.roomit.roomit.member.domain.MemberState;
 import com.roomit.roomit.member.exception.MemberErrorCode;
 import com.roomit.roomit.member.repository.MemberRepository;
+import com.roomit.roomit.member.service.MemberService;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -37,6 +38,7 @@ public class BranchApplicationService {
     private final MemberRepository memberRepository;
     private final BranchDataAccess branchDataAccess;
     private final BranchService branchService;
+    private final MemberService memberService;
 
     // 지점 관리자 신청
     @Transactional
@@ -101,12 +103,8 @@ public class BranchApplicationService {
                 .filter(found -> found.getState() == MemberState.ACTIVE && found.getRole() == MemberRole.USER)
                 .orElseThrow(() -> new BusinessException(BranchApplicationErrorCode.APPLICANT_NOT_ELIGIBLE));
 
-        // 3. 권한만 BRANCH_ADMIN으로 변경 (이름, 전화번호, 상태는 null을 넘겨 그대로 둠)
-        //    회원이 가진 토큰은 그대로라서, 토큰을 갱신하거나 다시 로그인해야 새 권한이 적용된다.
-        member.updateByAdmin(null, null, MemberRole.BRANCH_ADMIN, null);
-
-        // 4. 지점을 골라 신청했으면 담당자로 지정. 그 사이 다른 담당자가 생겼으면 덮어쓰지 않고 거절
-        //    지점 없이 신청한 회원은 승인된 뒤에 지점을 직접 등록하면 담당자가 된다.
+        // 3. 지점을 골라 신청했으면 담당자가 없는지 먼저 확인. 그 사이 다른 담당자가 생겼으면 덮어쓰지 않고 거절
+        //    권한을 바꾼 뒤에 거절하면 승인은 취소돼도 회원이 로그아웃될 수 있어서, 권한 변경보다 먼저 확인한다.
         Long branchId = application.getBranchId();
         if (branchId != null) {
             Branch branch = branchDataAccess.lockActiveBranch(branchId)
@@ -114,6 +112,15 @@ public class BranchApplicationService {
             if (branch.getBranchAdminMemberId() != null) {
                 throw new BusinessException(BranchApplicationErrorCode.BRANCH_ALREADY_MANAGED);
             }
+        }
+
+        // 4. 권한만 BRANCH_ADMIN으로 변경 (이름, 전화번호, 상태는 null을 넘겨 그대로 둠)
+        //    회원의 기존 토큰은 updateMember에서 무효가 되므로, 다시 로그인해야 새 권한이 적용된다.
+        memberService.updateMember(member.getId(), null, null, MemberRole.BRANCH_ADMIN, null);
+
+        // 5. 신청한 지점의 담당자로 지정
+        //    지점 없이 신청한 회원은 승인된 뒤에 지점을 직접 등록하면 담당자가 된다.
+        if (branchId != null) {
             branchService.changeBranchAdmin(branchId, member.getId());
         }
     }
