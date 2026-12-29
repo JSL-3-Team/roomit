@@ -1,5 +1,6 @@
 package com.roomit.roomit.branch.service;
 
+import com.roomit.roomit.branch.controller.dto.BranchAdminMemberInfo;
 import com.roomit.roomit.branch.controller.dto.BranchCreateRequest;
 import com.roomit.roomit.branch.controller.dto.BranchInfo;
 import com.roomit.roomit.branch.controller.dto.BranchUpdateRequest;
@@ -104,6 +105,11 @@ BranchService {
 
     public BranchInfo getBranch(Long branchId){
         return withImages(findActiveBranch(branchId));
+    }
+
+    // 지점의 현재 담당자 회원 ID를 조회한다. 담당자가 없으면 null이다.
+    public BranchAdminMemberInfo getBranchAdmin(Long branchId) {
+        return new BranchAdminMemberInfo(findActiveBranch(branchId).getBranchAdminMemberId());
     }
 
     @Transactional

@@ -15,8 +15,10 @@ import com.roomit.roomit.space.controller.dto.SpaceCreateRequest;
 import com.roomit.roomit.space.controller.dto.SpaceInfo;
 import com.roomit.roomit.space.controller.dto.SpaceUpdateRequest;
 import com.roomit.roomit.space.domain.Space;
+import com.roomit.roomit.space.domain.SpaceImage;
 import com.roomit.roomit.space.exception.SpaceErrorCode;
 import com.roomit.roomit.space.repository.SpaceDataAccess;
+import com.roomit.roomit.space.repository.SpaceImageRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.hibernate.exception.ConstraintViolationException;
@@ -28,6 +30,8 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional(readOnly = true)
@@ -48,6 +52,9 @@ public class SpaceService {
     @Autowired
     private BranchHolidayRepository branchHolidayRepository;
 
+    @Autowired
+    private SpaceImageRepository spaceImageRepository;
+
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
 
     public List<SpaceInfo> getSpaces(Long branchId) {
@@ -55,12 +62,28 @@ public class SpaceService {
         branchDataAccess.findById(branchId)
                 .filter(branch -> branch.getDeletedAt() == null)
                 .orElseThrow(() -> new BusinessException(SpaceErrorCode.BRANCH_NOT_FOUND));
-        return spaceDataAccess.findAllByBranch_IdAndDeletedAtIsNull(branchId)
-                .stream().map(SpaceInfo::from).toList();
+        List<Space> spaces = spaceDataAccess.findAllByBranch_IdAndDeletedAtIsNull(branchId);
+        if (spaces.isEmpty()) {
+            return List.of();
+        }
+        // 공간마다 사진을 따로 조회하지 않고, 여러 공간의 사진을 한 번에 조회해 연결한다.
+        List<Long> spaceIds = spaces.stream().map(Space::getId).toList();
+        Map<Long, List<String>> photos = spaceImageRepository.findBySpaceIdInOrderBySortOrderAscIdAsc(spaceIds)
+                .stream().collect(Collectors.groupingBy(SpaceImage::getSpaceId,
+                        Collectors.mapping(SpaceImage::url, Collectors.toList())));
+        return spaces.stream()
+                .map(space -> SpaceInfo.from(space, photos.getOrDefault(space.getId(), List.of())))
+                .toList();
     }
 
     public SpaceInfo getSpace(Long spaceId) {
-        return SpaceInfo.from(findActiveSpace(spaceId));
+        return withImages(findActiveSpace(spaceId));
+    }
+
+    private SpaceInfo withImages(Space space) {
+        List<String> photos = spaceImageRepository.findBySpaceIdOrderBySortOrderAscIdAsc(space.getId())
+                .stream().map(SpaceImage::url).toList();
+        return SpaceInfo.from(space, photos);
     }
 
     public AvailabilityResponse getAvailability(Long spaceId, LocalDate date) {
@@ -115,7 +138,7 @@ public class SpaceService {
     private SpaceInfo saveSpace(Branch branch, SpaceCreateRequest request) {
         Space space = Space.create(branch, request.name(), request.capacity(), request.priceHour());
         try {
-            return SpaceInfo.from(spaceDataAccess.saveAndFlush(space));
+            return SpaceInfo.from(spaceDataAccess.saveAndFlush(space), List.of());
         } catch (DataIntegrityViolationException exception) {
             throw translateSpaceConstraint(exception);
         }
@@ -142,7 +165,7 @@ public class SpaceService {
     private SpaceInfo updateSpace(Space space, SpaceUpdateRequest request) {
         space.update(request.name(), request.capacity(), request.priceHour(), request.status());
         try {
-            return SpaceInfo.from(spaceDataAccess.saveAndFlush(space));
+            return withImages(spaceDataAccess.saveAndFlush(space));
         } catch (DataIntegrityViolationException exception) {
             throw translateSpaceConstraint(exception);
         }

@@ -9,6 +9,8 @@ import org.springframework.http.HttpStatus;
 @RequiredArgsConstructor
 public enum SpaceErrorCode implements ErrorCode {
     SPACE_NOT_FOUND(HttpStatus.NOT_FOUND, "공간을 찾을 수 없습니다."),
+    SPACE_IMAGE_NOT_FOUND(HttpStatus.NOT_FOUND, "공간 사진을 찾을 수 없습니다."),
+    INVALID_SPACE_IMAGE(HttpStatus.BAD_REQUEST, "비어 있지 않은 JPEG, PNG, GIF 또는 WebP 사진을 선택해 주세요."),
     SPACE_NAME_DUPLICATED(HttpStatus.CONFLICT, "해당 지점에 같은 이름의 공간이 이미 있습니다."),
     BRANCH_NOT_FOUND(HttpStatus.NOT_FOUND, "지점을 찾을 수 없습니다."),
     BRANCH_ADMIN_ACCESS_DENIED(HttpStatus.FORBIDDEN, "담당 지점의 공간만 관리할 수 있습니다."),
