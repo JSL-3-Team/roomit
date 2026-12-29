@@ -17,6 +17,7 @@ import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.member.domain.MemberRole;
 import com.roomit.roomit.member.domain.MemberState;
 import com.roomit.roomit.member.repository.MemberRepository;
+import com.roomit.roomit.reservation.service.ReservationService;
 import com.roomit.roomit.space.domain.Space;
 import com.roomit.roomit.space.repository.SpaceDataAccess;
 import org.hibernate.exception.ConstraintViolationException;
@@ -26,7 +27,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -45,15 +45,17 @@ BranchService {
     private final BranchImageRepository branchImages;
     private final MemberRepository memberRepository;
     private final SpaceDataAccess spaceDataAccess;
+    private final ReservationService reservationService;
 
     public BranchService(BranchDataAccess branchDataAccess, KakaoLocalClient kakaoLocalClient,
                          BranchImageRepository branchImages, MemberRepository memberRepository,
-                         SpaceDataAccess spaceDataAccess) {
+                         SpaceDataAccess spaceDataAccess, ReservationService reservationService) {
         this.branchDataAccess = branchDataAccess;
         this.kakaoLocalClient = kakaoLocalClient;
         this.branchImages = branchImages;
         this.memberRepository = memberRepository;
         this.spaceDataAccess = spaceDataAccess;
+        this.reservationService = reservationService;
     }
 
     public List<BranchInfo> getBranches(){
@@ -125,6 +127,7 @@ BranchService {
     @Transactional
     public BranchInfo changeStatus(Long branchId, StoreStatus status) {
         Branch branch = findActiveBranch(branchId);
+        blockTerminationWithReservations(branchId, status);
         branch.changeStatus(status);
         return withImages(branch);
     }
@@ -146,8 +149,17 @@ BranchService {
         if (termination && !actor.admin()) {
             throw new BusinessException(BranchErrorCode.TERMINATION_ADMIN_ONLY);
         }
+        blockTerminationWithReservations(branchId, status);
         branch.changeStatus(status);
         return withImages(branch);
+    }
+
+    // 폐업(TERMINATED)은 남은 예약이 있으면 막는다.
+    // 운영 중단(CLOSED)은 새 예약만 멈추고 기존 예약은 그대로 이용하는 상태라 막지 않는다.
+    private void blockTerminationWithReservations(Long branchId, StoreStatus status) {
+        if (status == StoreStatus.TERMINATED) {
+            reservationService.ensureNoActiveReservationsInBranch(branchId);
+        }
     }
 
     // ADMIN이 지점 담당자를 지정한다. memberId가 null이면 지정을 해제한다.
@@ -172,9 +184,7 @@ BranchService {
         Branch branch = findActiveBranch(branchId);
         // 확인하는 사이 새 예약이 생기지 않도록 공간을 먼저 잠근 뒤, 남은 예약이 있으면 삭제를 막는다.
         List<Space> spaces = spaceDataAccess.lockActiveSpacesInBranch(branchId);
-        if (spaceDataAccess.existsRemainingReservationInBranch(branchId, OffsetDateTime.now())) {
-            throw new BusinessException(BranchErrorCode.BRANCH_HAS_RESERVATION);
-        }
+        reservationService.ensureNoActiveReservationsInBranch(branchId);
         // 이미 삭제된 공간은 제외해 기존 삭제 시각을 유지한다.
         spaces.forEach(Space::delete);
         branch.delete();

@@ -10,6 +10,7 @@ import com.roomit.roomit.branch.repository.BranchOperatingHourDataAccess;
 import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
+import com.roomit.roomit.reservation.service.ReservationService;
 import com.roomit.roomit.space.controller.dto.AvailabilityResponse;
 import com.roomit.roomit.space.controller.dto.SpaceCreateRequest;
 import com.roomit.roomit.space.controller.dto.SpaceInfo;
@@ -54,6 +55,9 @@ public class SpaceService {
 
     @Autowired
     private SpaceImageRepository spaceImageRepository;
+
+    @Autowired
+    private ReservationService reservationService;
 
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
 
@@ -111,9 +115,12 @@ public class SpaceService {
         LocalTime openTime = closed ? null : operatingHour.getOpenTime();
         LocalTime closeTime = closed ? null : operatingHour.getCloseTime();
         // 화면에 보여줄 예약 시작·종료 시각과 결제 만료 시각을 응답에 담음.
+        // 만료 시각은 결제 대기 예약에만 담음. 확정된 예약에도 담으면 화면이 만료된 예약으로 보고 빈 시간으로 표시함.
         List<AvailabilityResponse.OccupiedTime> occupied = reservations.stream()
                 .map(reservation -> new AvailabilityResponse.OccupiedTime(
-                        reservation.getStartAt(), reservation.getEndAt(), reservation.getExpiresAt()))
+                        reservation.getStartAt(), reservation.getEndAt(),
+                        reservation.getStatus() == ReservationStatus.PENDING_PAYMENT
+                                ? reservation.getExpiresAt() : null))
                 .toList();
 
         return new AvailabilityResponse(closed, openTime, closeTime, occupied);
@@ -189,9 +196,7 @@ public class SpaceService {
 
     // 남은 예약이 없을 때만 소프트 삭제한다. 확인하는 사이 예약이 생기지 않도록 잠근 공간을 넘겨야 한다.
     private void deleteWithoutReservation(Space lockedSpace) {
-        if (spaceDataAccess.existsRemainingReservation(lockedSpace.getId(), OffsetDateTime.now())) {
-            throw new BusinessException(SpaceErrorCode.SPACE_HAS_RESERVATION);
-        }
+        reservationService.ensureNoActiveReservationsInSpace(lockedSpace.getId());
         lockedSpace.delete();
     }
 
