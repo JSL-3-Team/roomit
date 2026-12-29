@@ -29,6 +29,10 @@ public class Branch {
     @Column(nullable = false, length = 300)
     private String address;
 
+    // 층, 호수 같은 상세주소. 입력하지 않았으면 null
+    @Column(name = "address_detail", length = 100)
+    private String addressDetail;
+
     @Column(name = "phone_number", length = 20)
     private String phoneNumber;
 
@@ -77,6 +81,12 @@ public class Branch {
         this.phoneNumber = phoneNumber;
         this.latitude = latitude;
         this.longitude = longitude;
+        this.updatedAt = OffsetDateTime.now();
+    }
+
+    // 상세주소만 변경. 빈 값이면 상세주소 삭제
+    public void changeAddressDetail(String addressDetail) {
+        this.addressDetail = addressDetail == null || addressDetail.isBlank() ? null : addressDetail.trim();
         this.updatedAt = OffsetDateTime.now();
     }
 
