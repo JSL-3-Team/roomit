@@ -51,7 +51,8 @@ public class JwtConfig {
     }
 
     @Bean
-    JwtDecoder jwtDecoder(SecretKey jwtSigningKey, AccessTokenDenylist denylist, MemberRepository memberRepository) {
+    JwtDecoder jwtDecoder(SecretKey jwtSigningKey, AccessTokenDenylist denylist,
+                          MemberTokenVersionRepository tokenVersions, MemberRepository memberRepository) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(jwtSigningKey)
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
@@ -68,8 +69,15 @@ public class JwtConfig {
             if (denylist.isRevoked(jwt.getId())) {
                 return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "Access token revoked", null));
             }
-            if (!memberRepository.existsByIdAndState(Long.parseLong(jwt.getSubject()), MemberState.ACTIVE)) {
+            long memberId = Long.parseLong(jwt.getSubject());
+            if (!memberRepository.existsByIdAndState(memberId, MemberState.ACTIVE)) {
                 return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "Member account inactive", null));
+            }
+            Object tokenVersionClaim = jwt.getClaims().get("tokenVersion");
+            if (!(tokenVersionClaim instanceof Number tokenVersion)
+                    || tokenVersion.longValue() != tokenVersions.get(memberId)) {
+                return OAuth2TokenValidatorResult.failure(
+                        new OAuth2Error("token_version_changed", "Member authorization changed; login again", null));
             }
             return result;
         });

@@ -6,6 +6,7 @@ import com.roomit.roomit.global.exception.GlobalErrorCode;
 import com.roomit.roomit.global.security.AccessTokenDenylist;
 import com.roomit.roomit.global.security.JwtConfig;
 import com.roomit.roomit.global.security.JwtTokenService;
+import com.roomit.roomit.global.security.MemberTokenVersionRepository;
 import com.roomit.roomit.member.domain.Member;
 import com.roomit.roomit.member.domain.MemberRole;
 import com.roomit.roomit.member.domain.MemberState;
@@ -44,6 +45,7 @@ import javax.crypto.spec.SecretKeySpec;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
@@ -89,6 +91,9 @@ class MemberLoginTests {
     @MockitoBean
     private AccessTokenDenylist accessTokenDenylist;
 
+    @MockitoBean
+    private MemberTokenVersionRepository tokenVersions;
+
     @Autowired
     private PasswordEncoder passwordEncoder;
 
@@ -103,6 +108,9 @@ class MemberLoginTests {
 
     @Autowired
     private JwtDecoder jwtDecoder;
+
+    @Autowired
+    private MemberService memberService;
 
     @ParameterizedTest
     @EnumSource(MemberRole.class)
@@ -302,6 +310,7 @@ class MemberLoginTests {
         String refreshToken = refreshCookie.getValue();
         String sessionId = refreshToken.substring(0, refreshToken.indexOf('.'));
         when(refreshTokenRepository.findMemberId(sessionId)).thenReturn(Optional.of(MEMBER_ID));
+        when(refreshTokenRepository.findTokenVersion(sessionId)).thenReturn(Optional.of(0L));
         when(refreshTokenRepository.rotate(eq(sessionId), eq(refreshToken), anyString(), eq(Duration.ofDays(7))))
                 .thenReturn(true, false);
         ReflectionTestUtils.setField(member, "role", MemberRole.ADMIN);
@@ -323,12 +332,39 @@ class MemberLoginTests {
     }
 
     @Test
+    void roleChangeInvalidatesExistingAccessAndRefreshTokensWithReloginMessage() throws Exception {
+        Member member = registerMember(PASSWORD);
+        AtomicLong currentVersion = new AtomicLong();
+        when(tokenVersions.get(MEMBER_ID)).thenAnswer(invocation -> currentVersion.get());
+        when(tokenVersions.increment(MEMBER_ID)).thenAnswer(invocation -> currentVersion.incrementAndGet());
+
+        MockHttpServletResponse login = loginResponse();
+        Cookie refreshCookie = login.getCookie(REFRESH_COOKIE);
+        String refreshToken = refreshCookie.getValue();
+        String sessionId = refreshToken.substring(0, refreshToken.indexOf('.'));
+        String accessToken = responseData(login).get("accessToken").stringValue();
+        when(refreshTokenRepository.findMemberId(sessionId)).thenReturn(Optional.of(MEMBER_ID));
+        when(refreshTokenRepository.findTokenVersion(sessionId)).thenReturn(Optional.of(0L));
+
+        memberService.updateMember(MEMBER_ID, null, null, MemberRole.BRANCH_ADMIN, null);
+
+        mockMvc.perform(get(PROFILE_URL).header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value(GlobalErrorCode.TOKEN_VERSION_CHANGED.getMessage()));
+        refresh(refreshCookie)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value(GlobalErrorCode.TOKEN_VERSION_CHANGED.getMessage()));
+        verify(refreshTokenRepository).revoke(sessionId, refreshToken);
+    }
+
+    @Test
     void rejectsRefreshForASuspendedMember() throws Exception {
         Member member = registerMember(PASSWORD);
         Cookie refreshCookie = loginResponse().getCookie(REFRESH_COOKIE);
         String refreshToken = refreshCookie.getValue();
         String sessionId = refreshToken.substring(0, refreshToken.indexOf('.'));
         when(refreshTokenRepository.findMemberId(sessionId)).thenReturn(Optional.of(MEMBER_ID));
+        when(refreshTokenRepository.findTokenVersion(sessionId)).thenReturn(Optional.of(0L));
         ReflectionTestUtils.setField(member, "state", MemberState.SUSPENDED);
 
         refresh(refreshCookie).andExpect(status().isUnauthorized());

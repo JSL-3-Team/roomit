@@ -2,6 +2,7 @@ package com.roomit.roomit.space.service;
 
 import com.roomit.roomit.branch.domain.Branch;
 import com.roomit.roomit.branch.domain.BranchOperatingHour;
+import com.roomit.roomit.branch.domain.StoreStatus;
 import com.roomit.roomit.branch.repository.BranchHolidayRepository;
 import com.roomit.roomit.branch.repository.BranchDataAccess;
 import com.roomit.roomit.branch.service.BranchActor;
@@ -9,13 +10,16 @@ import com.roomit.roomit.branch.repository.BranchOperatingHourDataAccess;
 import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.reservation.domain.Reservation;
 import com.roomit.roomit.reservation.domain.ReservationStatus;
+import com.roomit.roomit.reservation.service.ReservationService;
 import com.roomit.roomit.space.controller.dto.AvailabilityResponse;
 import com.roomit.roomit.space.controller.dto.SpaceCreateRequest;
 import com.roomit.roomit.space.controller.dto.SpaceInfo;
 import com.roomit.roomit.space.controller.dto.SpaceUpdateRequest;
 import com.roomit.roomit.space.domain.Space;
+import com.roomit.roomit.space.domain.SpaceImage;
 import com.roomit.roomit.space.exception.SpaceErrorCode;
 import com.roomit.roomit.space.repository.SpaceDataAccess;
+import com.roomit.roomit.space.repository.SpaceImageRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.hibernate.exception.ConstraintViolationException;
@@ -27,6 +31,8 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional(readOnly = true)
@@ -47,6 +53,12 @@ public class SpaceService {
     @Autowired
     private BranchHolidayRepository branchHolidayRepository;
 
+    @Autowired
+    private SpaceImageRepository spaceImageRepository;
+
+    @Autowired
+    private ReservationService reservationService;
+
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
 
     public List<SpaceInfo> getSpaces(Long branchId) {
@@ -54,12 +66,28 @@ public class SpaceService {
         branchDataAccess.findById(branchId)
                 .filter(branch -> branch.getDeletedAt() == null)
                 .orElseThrow(() -> new BusinessException(SpaceErrorCode.BRANCH_NOT_FOUND));
-        return spaceDataAccess.findAllByBranch_IdAndDeletedAtIsNull(branchId)
-                .stream().map(SpaceInfo::from).toList();
+        List<Space> spaces = spaceDataAccess.findAllByBranch_IdAndDeletedAtIsNull(branchId);
+        if (spaces.isEmpty()) {
+            return List.of();
+        }
+        // 공간마다 사진을 따로 조회하지 않고, 여러 공간의 사진을 한 번에 조회해 연결한다.
+        List<Long> spaceIds = spaces.stream().map(Space::getId).toList();
+        Map<Long, List<String>> photos = spaceImageRepository.findBySpaceIdInOrderBySortOrderAscIdAsc(spaceIds)
+                .stream().collect(Collectors.groupingBy(SpaceImage::getSpaceId,
+                        Collectors.mapping(SpaceImage::url, Collectors.toList())));
+        return spaces.stream()
+                .map(space -> SpaceInfo.from(space, photos.getOrDefault(space.getId(), List.of())))
+                .toList();
     }
 
     public SpaceInfo getSpace(Long spaceId) {
-        return SpaceInfo.from(findActiveSpace(spaceId));
+        return withImages(findActiveSpace(spaceId));
+    }
+
+    private SpaceInfo withImages(Space space) {
+        List<String> photos = spaceImageRepository.findBySpaceIdOrderBySortOrderAscIdAsc(space.getId())
+                .stream().map(SpaceImage::url).toList();
+        return SpaceInfo.from(space, photos);
     }
 
     public AvailabilityResponse getAvailability(Long spaceId, LocalDate date) {
@@ -80,14 +108,19 @@ public class SpaceService {
         List<Reservation> reservations = spaceDataAccess.findReservationsOverlapping(
                 spaceId, dayStart, dayEnd, BLOCKING_RESERVATION_STATUSES);
 
-        // 영업시간이 등록되지 않았거나 휴무일이면 영업하지 않는 날로 표시.
-        boolean closed = holiday || operatingHour == null || operatingHour.isClosed();
+        // 지점이 운영 중(OPEN)이 아니면 운영 중단(CLOSED)이나 폐업(TERMINATED)이므로 모든 날짜를 영업하지 않는 날로 표시.
+        boolean branchNotOpen = space.getBranch().getStatus() != StoreStatus.OPEN;
+        // 임시 휴무일이거나, 영업시간이 등록되지 않았거나, 매주 쉬는 요일이어도 영업하지 않는 날로 표시.
+        boolean closed = branchNotOpen || holiday || operatingHour == null || operatingHour.isClosed();
         LocalTime openTime = closed ? null : operatingHour.getOpenTime();
         LocalTime closeTime = closed ? null : operatingHour.getCloseTime();
         // 화면에 보여줄 예약 시작·종료 시각과 결제 만료 시각을 응답에 담음.
+        // 만료 시각은 결제 대기 예약에만 담음. 확정된 예약에도 담으면 화면이 만료된 예약으로 보고 빈 시간으로 표시함.
         List<AvailabilityResponse.OccupiedTime> occupied = reservations.stream()
                 .map(reservation -> new AvailabilityResponse.OccupiedTime(
-                        reservation.getStartAt(), reservation.getEndAt(), reservation.getExpiresAt()))
+                        reservation.getStartAt(), reservation.getEndAt(),
+                        reservation.getStatus() == ReservationStatus.PENDING_PAYMENT
+                                ? reservation.getExpiresAt() : null))
                 .toList();
 
         return new AvailabilityResponse(closed, openTime, closeTime, occupied);
@@ -112,7 +145,7 @@ public class SpaceService {
     private SpaceInfo saveSpace(Branch branch, SpaceCreateRequest request) {
         Space space = Space.create(branch, request.name(), request.capacity(), request.priceHour());
         try {
-            return SpaceInfo.from(spaceDataAccess.saveAndFlush(space));
+            return SpaceInfo.from(spaceDataAccess.saveAndFlush(space), List.of());
         } catch (DataIntegrityViolationException exception) {
             throw translateSpaceConstraint(exception);
         }
@@ -139,7 +172,7 @@ public class SpaceService {
     private SpaceInfo updateSpace(Space space, SpaceUpdateRequest request) {
         space.update(request.name(), request.capacity(), request.priceHour(), request.status());
         try {
-            return SpaceInfo.from(spaceDataAccess.saveAndFlush(space));
+            return withImages(spaceDataAccess.saveAndFlush(space));
         } catch (DataIntegrityViolationException exception) {
             throw translateSpaceConstraint(exception);
         }
@@ -147,18 +180,29 @@ public class SpaceService {
 
     @Transactional
     public void deleteSpace(Long spaceId) {
-        findActiveSpace(spaceId).delete();
+        deleteWithoutReservation(lockActiveSpace(spaceId));
     }
 
     @Transactional
     public void deleteSpaceForBranchAdmin(Long branchId, Long spaceId, BranchActor actor) {
         // 다른 지점의 ID를 URL에 넣어 공간을 삭제하지 못하도록 두 관계를 모두 검사한다.
         findManageableBranch(branchId, actor);
-        Space space = findActiveSpace(spaceId);
+        Space space = lockActiveSpace(spaceId);
         if (!space.getBranch().getId().equals(branchId)) {
             throw new BusinessException(SpaceErrorCode.SPACE_NOT_FOUND);
         }
-        space.delete();
+        deleteWithoutReservation(space);
+    }
+
+    // 남은 예약이 없을 때만 소프트 삭제한다. 확인하는 사이 예약이 생기지 않도록 잠근 공간을 넘겨야 한다.
+    private void deleteWithoutReservation(Space lockedSpace) {
+        reservationService.ensureNoActiveReservationsInSpace(lockedSpace.getId());
+        lockedSpace.delete();
+    }
+
+    private Space lockActiveSpace(Long spaceId) {
+        return spaceDataAccess.lockActiveSpace(spaceId)
+                .orElseThrow(() -> new BusinessException(SpaceErrorCode.SPACE_NOT_FOUND));
     }
 
     // ADMIN은 모든 지점, BRANCH_ADMIN은 담당 지점의 공간만 관리할 수 있다.

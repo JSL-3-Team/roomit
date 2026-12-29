@@ -17,6 +17,9 @@ public interface BranchDataAccess extends JpaRepository<Branch, Long> {
     boolean existsByIdAndDeletedAtIsNull(Long id);
     List<Branch> findAllByDeletedAtIsNullOrderByIdAsc();
 
+    // 회원이 담당하는 지점 목록. 삭제된 지점은 제외한다.
+    List<Branch> findAllByBranchAdminMemberIdAndDeletedAtIsNullOrderByIdAsc(Long branchAdminMemberId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select b from Branch b where b.id = :id and b.deletedAt is null")
     Optional<Branch> lockActiveBranch(@Param("id") Long id);

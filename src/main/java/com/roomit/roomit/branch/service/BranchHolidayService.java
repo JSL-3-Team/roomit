@@ -8,6 +8,7 @@ import com.roomit.roomit.branch.exception.BranchErrorCode;
 import com.roomit.roomit.branch.repository.BranchDataAccess;
 import com.roomit.roomit.branch.repository.BranchHolidayRepository;
 import com.roomit.roomit.global.exception.BusinessException;
+import com.roomit.roomit.reservation.service.ReservationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ public class BranchHolidayService {
 
     private final BranchDataAccess branchDataAccess;
     private final BranchHolidayRepository holidayRepository;
+    private final ReservationService reservationService;
 
     public List<BranchHolidayInfo> findHolidays(Long branchId, LocalDate from, LocalDate to) {
         findActiveBranch(branchId);
@@ -39,6 +41,8 @@ public class BranchHolidayService {
         if (holidayRepository.existsByBranch_IdAndHolidayDate(branchId, request.date())) {
             throw new BusinessException(BranchErrorCode.HOLIDAY_ALREADY_EXISTS);
         }
+        // 그날 남은 예약이 있으면 휴무일로 등록하지 못하게 막는다. 예약한 손님이 왔는데 문이 닫혀 있는 일을 막기 위해서다.
+        reservationService.ensureNoActiveReservationsOnDate(branchId, request.date());
         try {
             return BranchHolidayInfo.from(holidayRepository.saveAndFlush(
                     BranchHoliday.create(branch, request.date(), request.reason())));

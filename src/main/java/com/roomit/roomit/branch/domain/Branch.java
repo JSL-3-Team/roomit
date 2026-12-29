@@ -29,6 +29,10 @@ public class Branch {
     @Column(nullable = false, length = 300)
     private String address;
 
+    // 층, 호수 같은 상세주소. 입력하지 않았으면 null
+    @Column(name = "address_detail", length = 100)
+    private String addressDetail;
+
     @Column(name = "phone_number", length = 20)
     private String phoneNumber;
 
@@ -80,6 +84,18 @@ public class Branch {
         this.updatedAt = OffsetDateTime.now();
     }
 
+    // 상세주소만 변경. 빈 값이면 상세주소 삭제
+    public void changeAddressDetail(String addressDetail) {
+        this.addressDetail = addressDetail == null || addressDetail.isBlank() ? null : addressDetail.trim();
+        this.updatedAt = OffsetDateTime.now();
+    }
+
+    // 전화번호만 변경. 빈 값이면 전화번호 삭제
+    public void changePhoneNumber(String phoneNumber) {
+        this.phoneNumber = phoneNumber == null || phoneNumber.isBlank() ? null : phoneNumber.trim();
+        this.updatedAt = OffsetDateTime.now();
+    }
+
     // 운영 상태 변경 시 수정 시각도 함께 기록
     public void changeStatus(StoreStatus status) {
         this.status = status;
@@ -94,6 +110,8 @@ public class Branch {
 
     // 실제 행은 지우지 않고 삭제 시각을 기록해 검색에서 제외
     public void delete() {
+        // 담당자 연결을 해제해, 그 회원을 다른 지점에 지정할 수 있게 한다. 회원 계정과 권한은 그대로 둔다.
+        this.branchAdminMemberId = null;
         this.deletedAt = OffsetDateTime.now();
         this.updatedAt = this.deletedAt;
     }

@@ -120,6 +120,6 @@ class AdminMemberControllerTests {
     }
 
     private String bearer(Member caller, MemberRole role) {
-        return "Bearer " + jwtTokenService.issueAccessToken(caller.getId(), role.name()).getTokenValue();
+        return "Bearer " + jwtTokenService.issueAccessToken(caller.getId(), role.name(), 0L).getTokenValue();
     }
 }

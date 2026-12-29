@@ -1,5 +1,6 @@
 package com.roomit.roomit.branch.service;
 
+import com.roomit.roomit.branch.controller.dto.BranchAdminMemberInfo;
 import com.roomit.roomit.branch.controller.dto.BranchCreateRequest;
 import com.roomit.roomit.branch.controller.dto.BranchInfo;
 import com.roomit.roomit.branch.controller.dto.BranchUpdateRequest;
@@ -16,6 +17,9 @@ import com.roomit.roomit.global.exception.BusinessException;
 import com.roomit.roomit.member.domain.MemberRole;
 import com.roomit.roomit.member.domain.MemberState;
 import com.roomit.roomit.member.repository.MemberRepository;
+import com.roomit.roomit.reservation.service.ReservationService;
+import com.roomit.roomit.space.domain.Space;
+import com.roomit.roomit.space.repository.SpaceDataAccess;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -40,18 +44,38 @@ BranchService {
     private final KakaoLocalClient kakaoLocalClient;
     private final BranchImageRepository branchImages;
     private final MemberRepository memberRepository;
+    private final SpaceDataAccess spaceDataAccess;
+    private final ReservationService reservationService;
 
     public BranchService(BranchDataAccess branchDataAccess, KakaoLocalClient kakaoLocalClient,
-                         BranchImageRepository branchImages, MemberRepository memberRepository) {
+                         BranchImageRepository branchImages, MemberRepository memberRepository,
+                         SpaceDataAccess spaceDataAccess, ReservationService reservationService) {
         this.branchDataAccess = branchDataAccess;
         this.kakaoLocalClient = kakaoLocalClient;
         this.branchImages = branchImages;
         this.memberRepository = memberRepository;
+        this.spaceDataAccess = spaceDataAccess;
+        this.reservationService = reservationService;
     }
 
     public List<BranchInfo> getBranches(){
         // 삭제된 지점은 일반 목록에서 제외한다.
-        List<Branch> branches = branchDataAccess.findAllByDeletedAtIsNullOrderByIdAsc();
+        return withImages(branchDataAccess.findAllByDeletedAtIsNullOrderByIdAsc());
+    }
+
+    // 로그인한 관리자가 관리할 수 있는 지점 목록을 조회한다.
+    // ADMIN은 전체 지점, BRANCH_ADMIN은 본인이 담당하는 지점만 나온다. 담당 지점이 없으면 빈 목록이다.
+    // 다시 운영할 수 있도록 운영 중단(CLOSED) 지점도 포함한다.
+    public List<BranchInfo> getManagedBranches(BranchActor actor) {
+        if (actor.admin()) {
+            return getBranches();
+        }
+        return withImages(
+                branchDataAccess.findAllByBranchAdminMemberIdAndDeletedAtIsNullOrderByIdAsc(actor.memberId()));
+    }
+
+    // 지점마다 사진을 따로 조회하지 않고, 여러 지점의 사진을 한 번에 조회해 연결한다.
+    private List<BranchInfo> withImages(List<Branch> branches) {
         if (branches.isEmpty()) {
             return List.of();
         }
@@ -74,6 +98,8 @@ BranchService {
                 coordinates.latitude(),
                 coordinates.longitude()
         );
+        // 상세주소(층, 호수)는 좌표 검색에 쓰지 않고 따로 저장한다. 함께 검색하면 주소를 찾지 못할 수 있다.
+        branch.changeAddressDetail(request.addressDetail());
         // 지점 관리자가 등록하면 본인을 담당자로 저장한다. ADMIN은 여러 지점을 등록할 수 있도록 미지정으로 둔다.
         if (!actor.admin()) {
             branch.assignBranchAdmin(actor.memberId());
@@ -85,6 +111,11 @@ BranchService {
         return withImages(findActiveBranch(branchId));
     }
 
+    // 지점의 현재 담당자 회원 ID를 조회한다. 담당자가 없으면 null이다.
+    public BranchAdminMemberInfo getBranchAdmin(Long branchId) {
+        return new BranchAdminMemberInfo(findActiveBranch(branchId).getBranchAdminMemberId());
+    }
+
     @Transactional
     public BranchInfo updateBranch(Long branchId, BranchUpdateRequest request) {
         Branch branch = findActiveBranch(branchId);
@@ -92,14 +123,46 @@ BranchService {
         KakaoLocalClient.Coordinates coordinates = kakaoLocalClient.findCoordinates(request.address());
         branch.update(request.name(), request.address(), request.phoneNumber(),
                 coordinates.latitude(), coordinates.longitude());
+        branch.changeAddressDetail(request.addressDetail());
         return withImages(branch);
     }
 
     @Transactional
     public BranchInfo changeStatus(Long branchId, StoreStatus status) {
         Branch branch = findActiveBranch(branchId);
+        blockTerminationWithReservations(branchId, status);
         branch.changeStatus(status);
         return withImages(branch);
+    }
+
+    // 지점 관리자가 담당 지점의 전화번호를 직접 수정
+    @Transactional
+    public BranchInfo changePhoneNumber(Long branchId, BranchActor actor, String phoneNumber) {
+        Branch branch = findManageableBranch(branchId, actor);
+        branch.changePhoneNumber(phoneNumber);
+        return withImages(branch);
+    }
+
+    // 지점 관리자가 담당 지점의 운영 상태를 직접 변경
+    // 운영 중(OPEN)과 운영 중단(CLOSED)만 바꿀 수 있고, 폐업(TERMINATED) 처리와 해제는 ADMIN만 가능
+    @Transactional
+    public BranchInfo changeStatus(Long branchId, BranchActor actor, StoreStatus status) {
+        Branch branch = findManageableBranch(branchId, actor);
+        boolean termination = status == StoreStatus.TERMINATED || branch.getStatus() == StoreStatus.TERMINATED;
+        if (termination && !actor.admin()) {
+            throw new BusinessException(BranchErrorCode.TERMINATION_ADMIN_ONLY);
+        }
+        blockTerminationWithReservations(branchId, status);
+        branch.changeStatus(status);
+        return withImages(branch);
+    }
+
+    // 폐업(TERMINATED)은 남은 예약이 있으면 막는다.
+    // 운영 중단(CLOSED)은 새 예약만 멈추고 기존 예약은 그대로 이용하는 상태라 막지 않는다.
+    private void blockTerminationWithReservations(Long branchId, StoreStatus status) {
+        if (status == StoreStatus.TERMINATED) {
+            reservationService.ensureNoActiveReservationsInBranch(branchId);
+        }
     }
 
     // ADMIN이 지점 담당자를 지정한다. memberId가 null이면 지정을 해제한다.
@@ -117,9 +180,17 @@ BranchService {
         saveWithBranchAdmin(branch);
     }
 
+    // 지점을 소프트 삭제하면서 그 지점의 공간도 함께 소프트 삭제한다.
+    // 공간이 남아 있으면 삭제된 지점의 공간이 계속 조회되고 예약될 수 있다.
     @Transactional
     public void deleteBranch(Long branchId) {
-        findActiveBranch(branchId).delete();
+        Branch branch = findActiveBranch(branchId);
+        // 확인하는 사이 새 예약이 생기지 않도록 공간을 먼저 잠근 뒤, 남은 예약이 있으면 삭제를 막는다.
+        List<Space> spaces = spaceDataAccess.lockActiveSpacesInBranch(branchId);
+        reservationService.ensureNoActiveReservationsInBranch(branchId);
+        // 이미 삭제된 공간은 제외해 기존 삭제 시각을 유지한다.
+        spaces.forEach(Space::delete);
+        branch.delete();
     }
 
     public Page<BranchSearchResult> search(String keyword, Double latitude, Double longitude,
@@ -167,6 +238,15 @@ BranchService {
         List<String> photos = branchImages.findByBranchIdOrderBySortOrderAscIdAsc(branch.getId())
                 .stream().map(BranchImage::url).toList();
         return BranchInfo.from(branch, photos);
+    }
+
+    // ADMIN은 모든 지점, BRANCH_ADMIN은 담당 지점만 허용
+    private Branch findManageableBranch(Long branchId, BranchActor actor) {
+        Branch branch = findActiveBranch(branchId);
+        if (!actor.canManage(branch)) {
+            throw new BusinessException(BranchErrorCode.BRANCH_ADMIN_REQUIRED);
+        }
+        return branch;
     }
 
     private Branch findActiveBranch(Long branchId) {
