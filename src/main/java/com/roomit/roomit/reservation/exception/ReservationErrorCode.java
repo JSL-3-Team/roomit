@@ -21,6 +21,7 @@ public enum ReservationErrorCode implements ErrorCode {
     OUTSIDE_OPERATING_HOURS(HttpStatus.BAD_REQUEST, "영업시간 외에는 예약할 수 없습니다."),
     RESERVATION_NOT_FOUND(HttpStatus.NOT_FOUND, "예약을 찾을 수 없습니다."),
     RESERVATION_TIME_CONFLICT(HttpStatus.CONFLICT, "이미 예약된 시간입니다."),
+    PENDING_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "결제 대기 중인 예약은 3개까지만 가능합니다."),
 
     // 지점 폐점·삭제, 방 삭제, 휴무일 등록을 막을 때
     ACTIVE_RESERVATION_EXISTS(HttpStatus.CONFLICT, "남아 있는 예약이 있어 처리할 수 없습니다."),
