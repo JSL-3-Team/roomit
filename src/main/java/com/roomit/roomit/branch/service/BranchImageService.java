@@ -25,6 +25,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class BranchImageService {
 
+    // 지점 하나에 올릴 수 있는 사진 수 (이미 올린 사진 포함)
+    private static final int MAX_IMAGES = 5;
+
     private final BranchDataAccess branches;
     private final BranchImageRepository images;
     private final ImageStorageService storage;
@@ -36,6 +39,8 @@ public class BranchImageService {
         }
         List<ImageFormat> formats = files.stream()
                 .map(file -> ImageFormat.detect(file)
+                        // jpg, png, webp만 허용 (공통 코드는 GIF도 인식하므로 여기서 거름)
+                        .filter(format -> format != ImageFormat.GIF)
                         .orElseThrow(() -> new BusinessException(BranchErrorCode.INVALID_BRANCH_IMAGE)))
                 .toList();
 
@@ -47,6 +52,10 @@ public class BranchImageService {
             throw new BusinessException(BranchErrorCode.BRANCH_ADMIN_REQUIRED);
         }
         List<BranchImage> existing = images.findByBranchIdOrderBySortOrderAscIdAsc(branchId);
+        // 위에서 지점을 잠갔기 때문에 동시에 올려도 최대 장수를 넘지 않는다.
+        if (existing.size() + files.size() > MAX_IMAGES) {
+            throw new BusinessException(BranchErrorCode.BRANCH_IMAGE_LIMIT_EXCEEDED);
+        }
         int sortOrder = existing.isEmpty() ? 0 : existing.getLast().getSortOrder() + 1;
 
         List<String> attemptedKeys = new ArrayList<>();
