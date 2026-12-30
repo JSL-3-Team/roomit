@@ -20,7 +20,8 @@ public class Branch {
     private Long id;
 
     // 이 지점을 담당하는 BRANCH_ADMIN 회원 ID. 아직 담당자가 없으면 null.
-    @Column(name = "branch_admin_member_id", unique = true)
+    // 한 회원이 여러 지점을 담당할 수 있다.
+    @Column(name = "branch_admin_member_id")
     private Long branchAdminMemberId;
 
     @Column(name = "branch_name", nullable = false, length = 100)
@@ -94,6 +95,11 @@ public class Branch {
     public void changePhoneNumber(String phoneNumber) {
         this.phoneNumber = phoneNumber == null || phoneNumber.isBlank() ? null : phoneNumber.trim();
         this.updatedAt = OffsetDateTime.now();
+    }
+
+    // 지점 관리자가 등록한 지점은 ADMIN이 승인할 때까지 승인 대기 상태로 둔다.
+    public void waitForApproval() {
+        this.status = StoreStatus.PENDING;
     }
 
     // 운영 상태 변경 시 수정 시각도 함께 기록
