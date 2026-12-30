@@ -18,11 +18,14 @@ public enum MemberErrorCode implements ErrorCode {
     CURRENT_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "현재 비밀번호가 일치하지 않습니다."),
     NEW_PASSWORD_SAME_AS_CURRENT(HttpStatus.BAD_REQUEST, "새 비밀번호는 현재 비밀번호와 달라야 합니다."),
     EMAIL_SEND_LIMIT(HttpStatus.TOO_MANY_REQUESTS, "인증 메일 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."),
+    PASSWORD_RESET_LIMIT(HttpStatus.TOO_MANY_REQUESTS, "비밀번호 재설정 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."),
     EMAIL_CODE_EXPIRED(HttpStatus.BAD_REQUEST, "인증번호가 없거나 만료되었습니다. 다시 발급해 주세요."),
     EMAIL_CODE_MISMATCH(HttpStatus.BAD_REQUEST, "인증번호가 일치하지 않습니다."),
     EMAIL_ATTEMPTS_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "인증 시도 횟수를 초과했습니다. 인증번호를 다시 발급해 주세요."),
     EMAIL_NOT_VERIFIED(HttpStatus.BAD_REQUEST, "이메일 인증이 필요하거나 인증 정보가 만료되었습니다."),
+    PASSWORD_RESET_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "비밀번호 재설정 서비스를 사용할 수 없습니다. 잠시 후 다시 시도해 주세요."),
     EMAIL_SEND_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "인증 메일을 발송할 수 없습니다. 잠시 후 다시 시도해 주세요."),
+    PASSWORD_RESET_EMAIL_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "임시 비밀번호 이메일을 발송할 수 없습니다. 잠시 후 다시 시도해 주세요."),
     EMAIL_VERIFICATION_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "이메일 인증 서비스를 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.");
 
     private final HttpStatus status;
