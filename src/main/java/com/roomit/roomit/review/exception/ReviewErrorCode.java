@@ -27,6 +27,7 @@ public enum ReviewErrorCode implements ErrorCode {
     REVIEW_IMAGE_NOT_FOUND(HttpStatus.NOT_FOUND, "리뷰 사진을 찾을 수 없습니다."),
 
     // 리뷰 댓글
+    COMMENT_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "댓글은 리뷰 하나에 3개까지만 작성할 수 있습니다."),
     COMMENT_NOT_ALLOWED(HttpStatus.FORBIDDEN, "리뷰 작성자와 해당 지점 관리자만 댓글을 작성할 수 있습니다."),
     COMMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "댓글을 찾을 수 없습니다.");
 

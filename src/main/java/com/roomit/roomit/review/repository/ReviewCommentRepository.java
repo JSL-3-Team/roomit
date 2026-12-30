@@ -1,16 +1,34 @@
 package com.roomit.roomit.review.repository;
 
+import com.roomit.roomit.review.domain.Review;
 import com.roomit.roomit.review.domain.ReviewComment;
 import com.roomit.roomit.review.service.dto.ReviewCommentWithWriter;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface ReviewCommentRepository extends JpaRepository<ReviewComment, Long> {
+
+    // ===== 작성 제한 =====
+
+    // 댓글 작성 전에 리뷰 행을 잠금 (연속 클릭으로 제한을 넘지 않게)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select r from Review r
+            where r.id = :reviewId
+              and r.deletedAt is null
+            """)
+    Optional<Review> findReviewForComment(@Param("reviewId") Long reviewId);
+
+    // 이 리뷰에 이 회원이 쓴 댓글 수 (삭제한 것 제외)
+    long countByReviewIdAndMemberIdAndDeletedAtIsNull(Long reviewId, Long memberId);
 
     // ===== 조회 =====
 

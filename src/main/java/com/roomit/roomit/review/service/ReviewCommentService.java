@@ -20,6 +20,9 @@ import java.time.OffsetDateTime;
 @Transactional(readOnly = true)
 public class ReviewCommentService {
 
+    // 리뷰 글쓴이가 한 리뷰에 남길 수 있는 댓글 수 (도배 방지)
+    private static final int MAX_AUTHOR_COMMENTS = 3;
+
     private final ReviewCommentRepository reviewCommentRepository;
     private final ReviewRepository reviewRepository;
     private final BranchDataAccess branchDataAccess;
@@ -29,8 +32,9 @@ public class ReviewCommentService {
     // 댓글 작성: 리뷰 글쓴이 또는 그 리뷰 지점의 관리자만
     @Transactional
     public ReviewComment create(Long reviewId, Long memberId, String content) {
-        // 1. 살아 있는 리뷰인지 (없거나 지워졌으면 404)
-        Review review = findActiveReview(reviewId);
+        // 1. 살아 있는 리뷰인지 확인하면서 잠금 (없거나 지워졌으면 404)
+        Review review = reviewCommentRepository.findReviewForComment(reviewId)
+                .orElseThrow(() -> new BusinessException(ReviewErrorCode.REVIEW_NOT_FOUND));
 
         // 2. 리뷰의 지점 → 그 지점 관리자 번호
         Branch branch = findBranch(review);
@@ -42,7 +46,13 @@ public class ReviewCommentService {
             throw new BusinessException(ReviewErrorCode.COMMENT_NOT_ALLOWED);
         }
 
-        // 4. 저장 (앞뒤 공백 제거)
+        // 4. 지점 관리자가 아니면 3개까지만
+        if (!isBranchAdmin && reviewCommentRepository
+                .countByReviewIdAndMemberIdAndDeletedAtIsNull(reviewId, memberId) >= MAX_AUTHOR_COMMENTS) {
+            throw new BusinessException(ReviewErrorCode.COMMENT_LIMIT_EXCEEDED);
+        }
+
+        // 5. 저장 (앞뒤 공백 제거)
         return reviewCommentRepository.saveAndFlush(
                 ReviewComment.create(reviewId, memberId, content.strip()));
     }
