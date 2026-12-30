@@ -66,10 +66,11 @@ class ReservationConcurrencyTest {
     private MemberRepository memberRepository;
 
     private Long memberId;
+    private final List<Long> memberIds = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
-        memberId = TestData.saveMember(memberRepository);
+        memberId = saveMember();
         // 테스트용 지점 + 월~일 09:00~22:00 영업시간 (진짜로 저장됨 → @AfterEach에서 지움)
         branch = branchDataAccess.save(Branch.create("동시성 테스트 지점", "서울시 테스트구",
                 null, new BigDecimal("37.5000000"), new BigDecimal("127.0000000")));
@@ -89,7 +90,9 @@ class ReservationConcurrencyTest {
         }
         jdbcTemplate.update("delete from branch_operating_hour where branch_id = ?", branch.getId());
         jdbcTemplate.update("delete from branch where branch_id = ?", branch.getId());
-        jdbcTemplate.update("delete from member where member_id = ?", memberId);
+        for (Long id : memberIds) {
+            jdbcTemplate.update("delete from member where member_id = ?", id);
+        }
     }
 
     @Test
@@ -127,12 +130,15 @@ class ReservationConcurrencyTest {
     @DisplayName("서로 다른 방을 같은 시간에 동시에 예약 -> 전부 성공 (방마다 따로 잠금)")
     void differentRoomsSameTime() throws InterruptedException {
         List<Long> rooms = new ArrayList<>();
+        List<Long> members = new ArrayList<>();
         for (int i = 0; i < THREADS; i++) {
             rooms.add(saveSpace("방C" + i));
+            // 한 사람은 결제 대기 3개까지라서, 방마다 다른 회원이 예약
+            members.add(saveMember());
         }
 
         Result result = runAtOnce(THREADS, i -> reservationService.create(
-                memberId, rooms.get(i), at(19), at(21), 2, null));
+                members.get(i), rooms.get(i), at(19), at(21), 2, null));
 
         assertThat(result.success.get()).isEqualTo(THREADS);
         assertThat(result.conflict.get()).isZero();
@@ -188,6 +194,13 @@ class ReservationConcurrencyTest {
         done.await(30, TimeUnit.SECONDS);
         executor.shutdown();
         return result;
+    }
+
+    // 테스트용 회원 - 지울 목록에도 추가
+    private Long saveMember() {
+        Long id = TestData.saveMember(memberRepository);
+        memberIds.add(id);
+        return id;
     }
 
     // 테스트용 방 (4인실, 시간당 15,000원) - 지울 목록에도 추가

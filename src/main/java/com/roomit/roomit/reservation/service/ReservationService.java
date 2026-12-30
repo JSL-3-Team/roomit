@@ -39,6 +39,8 @@ public class ReservationService {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     // 오늘을 포함해 4주(28일)까지 예약 가능
     private static final int RESERVED_TIME_WEEKS = 4;
+    // 한 사람이 동시에 가질 수 있는 결제 대기 예약 수
+    private static final int MAX_PENDING_RESERVATIONS = 3;
     // 자정(24:00)까지 영업하는 날은 닫는 시간을 23:59:59로 등록하기로 함
     private static final LocalTime MIDNIGHT_CLOSE = LocalTime.of(23, 59, 59);
 
@@ -93,6 +95,12 @@ public class ReservationService {
         if (reservationRepository.existsOverlapping(spaceId, startAt, endAt,
                 ReservationStatus.CONFIRMED, ReservationStatus.PENDING_PAYMENT, now)) {
             throw new BusinessException(ReservationErrorCode.RESERVATION_TIME_CONFLICT);
+        }
+
+        // 결제 대기(만료 전) 예약이 이미 3개면 거절
+        if (reservationRepository.countByMemberIdAndStatusAndExpiresAtAfter(
+                memberId, ReservationStatus.PENDING_PAYMENT, now) >= MAX_PENDING_RESERVATIONS) {
+            throw new BusinessException(ReservationErrorCode.PENDING_LIMIT_EXCEEDED);
         }
 
         // 가격: 예약 시점의 공간 가격을 예약에 복사해 둠 (나중에 공간 가격이 바뀌어도 이 예약은 그대로)

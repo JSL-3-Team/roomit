@@ -363,6 +363,44 @@ class ReservationServiceCreateTest {
                 .doesNotThrowAnyException();
     }
 
+    // ===== 결제 대기 제한 =====
+
+    @Test
+    @DisplayName("결제 대기 3개까지 가능, 4번째는 PENDING_LIMIT_EXCEEDED, 취소하면 다시 가능")
+    void pendingLimit() {
+        Space space = saveSpace(branch, "방V");
+        Reservation first = reservationService.create(memberId, space.getId(), at(10), at(11), 2, null);
+        reservationService.create(memberId, space.getId(), at(11), at(12), 2, null);
+        reservationService.create(memberId, space.getId(), at(12), at(13), 2, null);
+
+        assertError(() -> reservationService.create(memberId, space.getId(),
+                        at(13), at(14), 2, null),
+                ReservationErrorCode.PENDING_LIMIT_EXCEEDED);
+
+        reservationService.cancelMyReservation(first.getId(), memberId);
+
+        assertThatCode(() -> reservationService.create(memberId, space.getId(),
+                at(13), at(14), 2, null))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("결제 시간이 지난 예약은 개수에서 제외")
+    void expiredPendingNotCounted() {
+        Space space = saveSpace(branch, "방W");
+        reservationService.create(memberId, space.getId(), at(10), at(11), 2, null);
+        reservationService.create(memberId, space.getId(), at(11), at(12), 2, null);
+        reservationService.create(memberId, space.getId(), at(12), at(13), 2, null);
+
+        // 이 회원의 결제 대기 예약을 모두 만료시킴
+        jdbcTemplate.update("update reservation set expires_at = now() - interval '1 minute' "
+                + "where member_id = ?", memberId);
+
+        assertThatCode(() -> reservationService.create(memberId, space.getId(),
+                at(13), at(14), 2, null))
+                .doesNotThrowAnyException();
+    }
+
     // ===== 도우미 =====
 
     // 내일(한국 시간) hour시 정각
