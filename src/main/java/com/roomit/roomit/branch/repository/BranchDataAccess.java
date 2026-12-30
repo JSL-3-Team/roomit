@@ -57,7 +57,13 @@ public interface BranchDataAccess extends JpaRepository<Branch, Long> {
                      sin(radians(cast(:latitude as double precision))) * sin(radians(b.latitude))
                    ))) <= :radiusKm))
             -- 거리 정렬을 선택하지 않으면 지점 ID 순으로 안정적인 결과를 반환한다.
-            order by case when :sortByDistance then "distanceKm" end asc nulls last, b.branch_id asc
+            -- 정렬식 안에서는 별명(distanceKm)을 쓸 수 없어 거리 계산식을 그대로 적는다.
+            order by case when :sortByDistance then
+                       6371.0 * acos(least(1.0, greatest(-1.0,
+                         cos(radians(cast(:latitude as double precision))) * cos(radians(b.latitude)) *
+                         cos(radians(b.longitude) - radians(cast(:longitude as double precision))) +
+                         sin(radians(cast(:latitude as double precision))) * sin(radians(b.latitude))
+                       ))) end asc nulls last, b.branch_id asc
             """,
             countQuery = """
             select count(*) from branch b
