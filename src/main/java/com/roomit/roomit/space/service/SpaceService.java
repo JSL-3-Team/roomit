@@ -61,6 +61,9 @@ public class SpaceService {
 
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
 
+    // 예약 가능 기간(오늘 포함 4주). ReservationService의 RESERVED_TIME_WEEKS와 같은 값으로 맞춰야 한다.
+    private static final int RESERVABLE_WEEKS = 4;
+
     public List<SpaceInfo> getSpaces(Long branchId) {
         // 삭제된 지점에는 공간 목록을 보이게 하지 않음.
         branchDataAccess.findById(branchId)
@@ -110,8 +113,11 @@ public class SpaceService {
 
         // 지점이 운영 중(OPEN)이 아니면 운영 중단(CLOSED)이나 폐업(TERMINATED)이므로 모든 날짜를 영업하지 않는 날로 표시.
         boolean branchNotOpen = space.getBranch().getStatus() != StoreStatus.OPEN;
+        // 예약 가능 기간(오늘부터 4주)이 아닌 날짜는 예약할 수 없으므로 영업하지 않는 날로 표시. 오늘은 조회할 때마다 한국 시간으로 계산.
+        LocalDate today = LocalDate.now(BUSINESS_ZONE);
+        boolean outOfPeriod = date.isBefore(today) || !date.isBefore(today.plusWeeks(RESERVABLE_WEEKS));
         // 임시 휴무일이거나, 영업시간이 등록되지 않았거나, 매주 쉬는 요일이어도 영업하지 않는 날로 표시.
-        boolean closed = branchNotOpen || holiday || operatingHour == null || operatingHour.isClosed();
+        boolean closed = outOfPeriod || branchNotOpen || holiday || operatingHour == null || operatingHour.isClosed();
         LocalTime openTime = closed ? null : operatingHour.getOpenTime();
         LocalTime closeTime = closed ? null : operatingHour.getCloseTime();
         // 화면에 보여줄 예약 시작·종료 시각과 결제 만료 시각을 응답에 담음.

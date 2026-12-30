@@ -66,7 +66,8 @@ public class BranchAdminBranchController {
                 branchService.changeStatus(branchId, BranchActor.from(jwt), request.status()));
     }
 
-    // BRANCH_ADMIN이 등록하면 본인이 담당자가 되고, ADMIN이 등록하면 담당자 미지정 상태로 생성한다.
+    // BRANCH_ADMIN이 등록하면 본인이 담당자가 되고 승인 대기(PENDING) 상태로 생성한다.
+    // ADMIN이 등록하면 담당자 미지정, 운영 중(OPEN) 상태로 생성한다.
     @PostMapping
     public ResponseEntity<ApiResponse<BranchInfo>> createBranch(
             @AuthenticationPrincipal Jwt jwt,

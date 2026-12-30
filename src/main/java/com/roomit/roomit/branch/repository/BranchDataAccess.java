@@ -1,6 +1,7 @@
 package com.roomit.roomit.branch.repository;
 
 import com.roomit.roomit.branch.domain.Branch;
+import com.roomit.roomit.branch.domain.StoreStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.domain.Page;
@@ -16,6 +17,9 @@ public interface BranchDataAccess extends JpaRepository<Branch, Long> {
     Optional<Branch> findByIdAndDeletedAtIsNull(Long id);
     boolean existsByIdAndDeletedAtIsNull(Long id);
     List<Branch> findAllByDeletedAtIsNullOrderByIdAsc();
+
+    // 해당 상태를 제외한 지점 목록. 손님용 목록에서 승인 대기 지점을 빼는 데 쓴다.
+    List<Branch> findAllByStatusNotAndDeletedAtIsNullOrderByIdAsc(StoreStatus status);
 
     // 회원이 담당하는 지점 목록. 삭제된 지점은 제외한다.
     List<Branch> findAllByBranchAdminMemberIdAndDeletedAtIsNullOrderByIdAsc(Long branchAdminMemberId);
@@ -41,6 +45,7 @@ public interface BranchDataAccess extends JpaRepository<Branch, Long> {
                            and b.status = 'OPEN') as "reservationAvailable"
             from branch b
             where b.deleted_at is null
+              and b.status <> 'PENDING'
               and (:keyword is null or lower(b.branch_name) like concat('%', lower(cast(:keyword as text)), '%')
                    or lower(b.address) like concat('%', lower(cast(:keyword as text)), '%'))
               and (not :reservableOnly or exists (select 1 from space s where s.branch_id = b.branch_id
@@ -52,11 +57,18 @@ public interface BranchDataAccess extends JpaRepository<Branch, Long> {
                      sin(radians(cast(:latitude as double precision))) * sin(radians(b.latitude))
                    ))) <= :radiusKm))
             -- 거리 정렬을 선택하지 않으면 지점 ID 순으로 안정적인 결과를 반환한다.
-            order by case when :sortByDistance then "distanceKm" end asc nulls last, b.branch_id asc
+            -- 정렬식 안에서는 별명(distanceKm)을 쓸 수 없어 거리 계산식을 그대로 적는다.
+            order by case when :sortByDistance then
+                       6371.0 * acos(least(1.0, greatest(-1.0,
+                         cos(radians(cast(:latitude as double precision))) * cos(radians(b.latitude)) *
+                         cos(radians(b.longitude) - radians(cast(:longitude as double precision))) +
+                         sin(radians(cast(:latitude as double precision))) * sin(radians(b.latitude))
+                       ))) end asc nulls last, b.branch_id asc
             """,
             countQuery = """
             select count(*) from branch b
             where b.deleted_at is null
+              and b.status <> 'PENDING'
               and (:keyword is null or lower(b.branch_name) like concat('%', lower(cast(:keyword as text)), '%')
                    or lower(b.address) like concat('%', lower(cast(:keyword as text)), '%'))
               and (not :reservableOnly or exists (select 1 from space s where s.branch_id = b.branch_id

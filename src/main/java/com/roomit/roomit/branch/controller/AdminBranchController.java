@@ -39,7 +39,7 @@ public class AdminBranchController {
 
     // 지점 영업 상태만 별도로 변경
     @PatchMapping("/{branchId}/status")
-    @Operation(summary = "지점 운영 상태 변경", description = "지점 상태를 OPEN, CLOSED, TERMINATED 중 하나로 변경합니다.")
+    @Operation(summary = "지점 운영 상태 변경", description = "지점 상태를 OPEN, CLOSED, TERMINATED 중 하나로 변경합니다. 승인 대기(PENDING) 지점을 OPEN으로 바꾸면 승인됩니다.")
     public ApiResponse<BranchInfo> changeStatus(@PathVariable Long branchId,
                                                 @Valid @RequestBody BranchStatusUpdateRequest request) {
         return new ApiResponse<>(HttpStatus.OK, "상태 변경에 성공했습니다.",

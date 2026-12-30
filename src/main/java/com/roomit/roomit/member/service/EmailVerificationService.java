@@ -74,6 +74,29 @@ public class EmailVerificationService {
         }
     }
 
+    public void sendTemporaryPassword(String email, String temporaryPassword) {
+        JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
+        if (mailSender == null || !StringUtils.hasText(smtpHost) || !StringUtils.hasText(from)) {
+            throw new BusinessException(MemberErrorCode.PASSWORD_RESET_EMAIL_FAILED);
+        }
+
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(from);
+        message.setTo(email);
+        message.setSubject("[Roomit] 임시 비밀번호 안내");
+        message.setText("요청하신 임시 비밀번호입니다.\n\n"
+                + temporaryPassword
+                + "\n\n로그인 후 내 정보에서 비밀번호를 변경해 주세요.\n"
+                + "본인이 요청하지 않았다면 이 메일을 무시해 주세요.");
+        try {
+            mailSender.send(message);
+        } catch (MailException exception) {
+            // SMTP 예외에는 수신자 주소 등 개인정보가 포함될 수 있으므로 원문을 기록하지 않는다.
+            log.warn("임시 비밀번호 메일 발송 실패: {}", exception.getClass().getSimpleName());
+            throw new BusinessException(MemberErrorCode.PASSWORD_RESET_EMAIL_FAILED);
+        }
+    }
+
     public String verify(String email, String code) {
         byte[] randomBytes = new byte[32];
         RANDOM.nextBytes(randomBytes);

@@ -224,4 +224,9 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
             """, nativeQuery = true)
     boolean isBranchHoliday(@Param("branchId") Long branchId,
                             @Param("date") LocalDate date);
+
+    // 회원의 결제 대기 예약 수 (아직 만료 전인 것만)
+    long countByMemberIdAndStatusAndExpiresAtAfter(Long memberId,
+                                                   ReservationStatus status,
+                                                   OffsetDateTime now);
 }
