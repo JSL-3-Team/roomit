@@ -133,6 +133,45 @@ class ReviewCommentServiceTest {
                 ReviewErrorCode.REVIEW_NOT_FOUND);
     }
 
+    // ===== 개수 제한 =====
+
+    @Test
+    @DisplayName("글쓴이 댓글은 3개까지, 4번째는 COMMENT_LIMIT_EXCEEDED")
+    void authorLimit() {
+        Long reviewId = saveReview();
+        reviewCommentService.create(reviewId, authorId, "1");
+        reviewCommentService.create(reviewId, authorId, "2");
+        reviewCommentService.create(reviewId, authorId, "3");
+
+        assertError(() -> reviewCommentService.create(reviewId, authorId, "4"),
+                ReviewErrorCode.COMMENT_LIMIT_EXCEEDED);
+    }
+
+    @Test
+    @DisplayName("지운 댓글은 개수에서 빠짐")
+    void deletedCommentNotCounted() {
+        Long reviewId = saveReview();
+        reviewCommentService.create(reviewId, authorId, "1");
+        reviewCommentService.create(reviewId, authorId, "2");
+        Long third = reviewCommentService.create(reviewId, authorId, "3").getId();
+        reviewCommentService.deleteMyComment(third, authorId);
+
+        ReviewComment comment = reviewCommentService.create(reviewId, authorId, "다시 작성");
+
+        assertThat(comment.getId()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("지점 관리자는 개수 제한 없음")
+    void branchAdminNotLimited() {
+        Long reviewId = saveReview();
+        for (int i = 1; i <= 4; i++) {
+            reviewCommentService.create(reviewId, adminId, "답글 " + i);
+        }
+
+        assertThat(reviewCommentService.findComments(reviewId).comments()).hasSize(4);
+    }
+
     // ===== 목록 =====
 
     @Test
