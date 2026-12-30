@@ -24,7 +24,11 @@ public enum BranchErrorCode implements ErrorCode {
     // 한 회원은 한 지점만 담당할 수 있으므로, 이미 담당 지점이 있는 경우
     BRANCH_ADMIN_ALREADY_ASSIGNED(HttpStatus.CONFLICT, "해당 회원은 이미 다른 지점의 담당자입니다."),
     // 지점 관리자가 폐업으로 바꾸거나, 폐업한 지점을 다시 열려는 경우
-    TERMINATION_ADMIN_ONLY(HttpStatus.FORBIDDEN, "폐업 처리와 해제는 전체 관리자만 할 수 있습니다.");
+    TERMINATION_ADMIN_ONLY(HttpStatus.FORBIDDEN, "폐업 처리와 해제는 전체 관리자만 할 수 있습니다."),
+    // 승인 대기 중인 지점의 상태를 지점 관리자가 바꾸려는 경우
+    BRANCH_APPROVAL_PENDING(HttpStatus.FORBIDDEN, "승인 대기 중인 지점입니다. 전체 관리자가 승인한 뒤에 변경할 수 있습니다."),
+    // 이미 승인된 지점을 승인 대기로 되돌리려는 경우
+    CANNOT_CHANGE_TO_PENDING(HttpStatus.BAD_REQUEST, "승인 대기 상태로는 변경할 수 없습니다.");
 
     private final HttpStatus status;
     private final String message;

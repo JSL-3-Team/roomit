@@ -59,16 +59,17 @@ BranchService {
     }
 
     public List<BranchInfo> getBranches(){
-        // 삭제된 지점은 일반 목록에서 제외한다.
-        return withImages(branchDataAccess.findAllByDeletedAtIsNullOrderByIdAsc());
+        // 삭제된 지점과 승인 대기 중인 지점은 일반 목록에서 제외한다.
+        return withImages(branchDataAccess.findAllByStatusNotAndDeletedAtIsNullOrderByIdAsc(StoreStatus.PENDING));
     }
 
     // 로그인한 관리자가 관리할 수 있는 지점 목록을 조회한다.
     // ADMIN은 전체 지점, BRANCH_ADMIN은 본인이 담당하는 지점만 나온다. 담당 지점이 없으면 빈 목록이다.
     // 다시 운영할 수 있도록 운영 중단(CLOSED) 지점도 포함한다.
+    // ADMIN은 승인하고 담당자는 결과를 확인할 수 있도록 승인 대기(PENDING) 지점도 포함한다.
     public List<BranchInfo> getManagedBranches(BranchActor actor) {
         if (actor.admin()) {
-            return getBranches();
+            return withImages(branchDataAccess.findAllByDeletedAtIsNullOrderByIdAsc());
         }
         return withImages(
                 branchDataAccess.findAllByBranchAdminMemberIdAndDeletedAtIsNullOrderByIdAsc(actor.memberId()));
@@ -103,12 +104,19 @@ BranchService {
         // 지점 관리자가 등록하면 본인을 담당자로 저장한다. ADMIN은 여러 지점을 등록할 수 있도록 미지정으로 둔다.
         if (!actor.admin()) {
             branch.assignBranchAdmin(actor.memberId());
+            // 바로 공개되지 않고, ADMIN이 상태를 OPEN으로 바꿔 승인해야 손님에게 보인다.
+            branch.waitForApproval();
         }
         return BranchInfo.from(saveWithBranchAdmin(branch), List.of());
     }
 
+    // 손님용 상세 조회. 승인 대기 중인 지점은 없는 지점처럼 응답한다.
     public BranchInfo getBranch(Long branchId){
-        return withImages(findActiveBranch(branchId));
+        Branch branch = findActiveBranch(branchId);
+        if (branch.getStatus() == StoreStatus.PENDING) {
+            throw new BusinessException(BranchErrorCode.BRANCH_NOT_FOUND);
+        }
+        return withImages(branch);
     }
 
     // 지점의 현재 담당자 회원 ID를 조회한다. 담당자가 없으면 null이다.
@@ -127,9 +135,11 @@ BranchService {
         return withImages(branch);
     }
 
+    // ADMIN이 지점 상태를 변경한다. 승인 대기 지점을 OPEN으로 바꾸면 승인이다.
     @Transactional
     public BranchInfo changeStatus(Long branchId, StoreStatus status) {
         Branch branch = findActiveBranch(branchId);
+        blockChangeToPending(status);
         blockTerminationWithReservations(branchId, status);
         branch.changeStatus(status);
         return withImages(branch);
@@ -148,6 +158,11 @@ BranchService {
     @Transactional
     public BranchInfo changeStatus(Long branchId, BranchActor actor, StoreStatus status) {
         Branch branch = findManageableBranch(branchId, actor);
+        // 지점 관리자가 스스로 승인하지 못하게 막는다.
+        if (branch.getStatus() == StoreStatus.PENDING && !actor.admin()) {
+            throw new BusinessException(BranchErrorCode.BRANCH_APPROVAL_PENDING);
+        }
+        blockChangeToPending(status);
         boolean termination = status == StoreStatus.TERMINATED || branch.getStatus() == StoreStatus.TERMINATED;
         if (termination && !actor.admin()) {
             throw new BusinessException(BranchErrorCode.TERMINATION_ADMIN_ONLY);
@@ -155,6 +170,13 @@ BranchService {
         blockTerminationWithReservations(branchId, status);
         branch.changeStatus(status);
         return withImages(branch);
+    }
+
+    // 승인 대기는 등록할 때만 정해지고, 상태 변경으로는 되돌릴 수 없다.
+    private void blockChangeToPending(StoreStatus status) {
+        if (status == StoreStatus.PENDING) {
+            throw new BusinessException(BranchErrorCode.CANNOT_CHANGE_TO_PENDING);
+        }
     }
 
     // 폐업(TERMINATED)은 남은 예약이 있으면 막는다.

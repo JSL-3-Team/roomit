@@ -96,6 +96,11 @@ public class Branch {
         this.updatedAt = OffsetDateTime.now();
     }
 
+    // 지점 관리자가 등록한 지점은 ADMIN이 승인할 때까지 승인 대기 상태로 둔다.
+    public void waitForApproval() {
+        this.status = StoreStatus.PENDING;
+    }
+
     // 운영 상태 변경 시 수정 시각도 함께 기록
     public void changeStatus(StoreStatus status) {
         this.status = status;
