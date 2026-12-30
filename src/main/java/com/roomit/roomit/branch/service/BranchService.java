@@ -20,8 +20,6 @@ import com.roomit.roomit.member.repository.MemberRepository;
 import com.roomit.roomit.reservation.service.ReservationService;
 import com.roomit.roomit.space.domain.Space;
 import com.roomit.roomit.space.repository.SpaceDataAccess;
-import org.hibernate.exception.ConstraintViolationException;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -29,16 +27,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
 public class
 BranchService {
-
-    // schema.sql로 만든 DB와 migration을 적용한 DB는 제약 조건 이름이 다르다.
-    private static final Set<String> BRANCH_ADMIN_UNIQUE_CONSTRAINTS =
-            Set.of("branch_branch_admin_member_id_key", "uk_branch_admin_member_id");
 
     private final BranchDataAccess branchDataAccess;
     private final KakaoLocalClient kakaoLocalClient;
@@ -107,7 +100,7 @@ BranchService {
             // 바로 공개되지 않고, ADMIN이 상태를 OPEN으로 바꿔 승인해야 손님에게 보인다.
             branch.waitForApproval();
         }
-        return BranchInfo.from(saveWithBranchAdmin(branch), List.of());
+        return BranchInfo.from(branchDataAccess.save(branch), List.of());
     }
 
     // 손님용 상세 조회. 승인 대기 중인 지점은 없는 지점처럼 응답한다.
@@ -188,7 +181,7 @@ BranchService {
     }
 
     // ADMIN이 지점 담당자를 지정한다. memberId가 null이면 지정을 해제한다.
-    // 활성 상태의 BRANCH_ADMIN 회원만 담당자가 될 수 있다.
+    // 활성 상태의 BRANCH_ADMIN 회원만 담당자가 될 수 있고, 한 회원을 여러 지점에 지정할 수 있다.
     @Transactional
     public void changeBranchAdmin(Long branchId, Long memberId) {
         Branch branch = findActiveBranch(branchId);
@@ -199,7 +192,6 @@ BranchService {
                     .orElseThrow(() -> new BusinessException(BranchErrorCode.INVALID_BRANCH_ADMIN_MEMBER));
         }
         branch.assignBranchAdmin(memberId);
-        saveWithBranchAdmin(branch);
     }
 
     // 지점을 소프트 삭제하면서 그 지점의 공간도 함께 소프트 삭제한다.
@@ -238,22 +230,6 @@ BranchService {
         return result.map(item -> new BranchSearchResult(item.getId(), item.getName(), item.getAddress(),
                 item.getPhoneNumber(), item.getLatitude(), item.getLongitude(), item.getStatus(),
                 item.getDistanceKm(), Boolean.TRUE.equals(item.getReservationAvailable())));
-    }
-
-    // 한 회원은 한 지점만 담당할 수 있다. DB UNIQUE 위반을 안내 가능한 오류로 바꾼다.
-    private Branch saveWithBranchAdmin(Branch branch) {
-        try {
-            return branchDataAccess.saveAndFlush(branch);
-        } catch (DataIntegrityViolationException exception) {
-            for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
-                if (cause instanceof ConstraintViolationException violation
-                        && violation.getConstraintName() != null
-                        && BRANCH_ADMIN_UNIQUE_CONSTRAINTS.contains(violation.getConstraintName())) {
-                    throw new BusinessException(BranchErrorCode.BRANCH_ADMIN_ALREADY_ASSIGNED);
-                }
-            }
-            throw exception;
-        }
     }
 
     private BranchInfo withImages(Branch branch) {

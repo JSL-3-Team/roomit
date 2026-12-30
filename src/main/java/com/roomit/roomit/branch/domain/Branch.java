@@ -20,7 +20,8 @@ public class Branch {
     private Long id;
 
     // 이 지점을 담당하는 BRANCH_ADMIN 회원 ID. 아직 담당자가 없으면 null.
-    @Column(name = "branch_admin_member_id", unique = true)
+    // 한 회원이 여러 지점을 담당할 수 있다.
+    @Column(name = "branch_admin_member_id")
     private Long branchAdminMemberId;
 
     @Column(name = "branch_name", nullable = false, length = 100)
