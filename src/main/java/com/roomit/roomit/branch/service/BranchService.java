@@ -252,4 +252,10 @@ BranchService {
         return branchDataAccess.findByIdAndDeletedAtIsNull(branchId)
                 .orElseThrow(() -> new BusinessException(BranchErrorCode.BRANCH_NOT_FOUND));
     }
+
+    // 메인 화면용 목록. 운영 중인 지점만 보여준다. (운영 중단, 폐업, 승인 대기, 삭제 제외)
+    public List<BranchInfo> getMainBranches(){
+        return withImages(branchDataAccess.findAllByStatusInAndDeletedAtIsNullOrderByIdAsc(
+                List.of(StoreStatus.OPEN)));
+    }
 }
