@@ -33,6 +33,13 @@ public class BranchController {
         return new ApiResponse<>(HttpStatus.OK, "조회에 성공했습니다.", branchService.getBranches());
     }
 
+    // 메인 화면에는 지금 예약할 수 있는 운영 중 지점만 보여준다.
+    @GetMapping("/main")
+    @Operation(summary = "메인 화면 지점 목록 조회", description = "운영 중(OPEN)인 지점의 목록을 조회합니다.")
+    public ApiResponse<List<BranchInfo>> getMainBranches() {
+        return new ApiResponse<>(HttpStatus.OK, "조회에 성공했습니다.", branchService.getMainBranches());
+    }
+
     @GetMapping("/{branchId}")
     @Operation(summary = "지점 상세 조회", description = "지점 ID로 등록 지점 정보를 조회합니다.")
     public ApiResponse<BranchInfo> getBranch(@PathVariable Long branchId) {
