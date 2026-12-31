@@ -52,8 +52,8 @@ BranchService {
     }
 
     public List<BranchInfo> getBranches(){
-        // 삭제된 지점과 승인 대기 중인 지점은 일반 목록에서 제외한다.
-        return withImages(branchDataAccess.findAllByStatusNotAndDeletedAtIsNullOrderByIdAsc(StoreStatus.PENDING));
+        // 손님용 목록에는 운영 중인 지점만 보여준다. (삭제, 승인 대기, 운영 중단, 폐업 제외)
+        return withImages(branchDataAccess.findAllByStatusAndDeletedAtIsNullOrderByIdAsc(StoreStatus.OPEN));
     }
 
     // 로그인한 관리자가 관리할 수 있는 지점 목록을 조회한다.

@@ -28,7 +28,7 @@ public class BranchController {
     }
 
     @GetMapping
-    @Operation(summary = "지점 목록 조회", description = "삭제되지 않은 등록 지점의 목록을 조회합니다.")
+    @Operation(summary = "지점 목록 조회", description = "운영 중(OPEN)인 지점의 목록을 조회합니다.")
     public ApiResponse<List<BranchInfo>> getBranches() {
         return new ApiResponse<>(HttpStatus.OK, "조회에 성공했습니다.", branchService.getBranches());
     }
@@ -42,7 +42,7 @@ public class BranchController {
                 branchService.getBranch(branchId)
         );
     }
-  
+
     @GetMapping("/{branchId}/images/{imageId}")
     public ResponseEntity<InputStreamResource> getImage(
             @PathVariable Long branchId,
