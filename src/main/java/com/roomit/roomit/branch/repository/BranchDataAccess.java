@@ -18,8 +18,8 @@ public interface BranchDataAccess extends JpaRepository<Branch, Long> {
     boolean existsByIdAndDeletedAtIsNull(Long id);
     List<Branch> findAllByDeletedAtIsNullOrderByIdAsc();
 
-    // 해당 상태의 지점 목록. 손님용 목록에서 운영 중인 지점만 보여주는 데 쓴다.
-    List<Branch> findAllByStatusAndDeletedAtIsNullOrderByIdAsc(StoreStatus status);
+    // 해당 상태들의 지점 목록. 손님용 목록에서 승인 대기와 폐업 지점을 빼는 데 쓴다.
+    List<Branch> findAllByStatusInAndDeletedAtIsNullOrderByIdAsc(List<StoreStatus> statuses);
 
     // 회원이 담당하는 지점 목록. 삭제된 지점은 제외한다.
     List<Branch> findAllByBranchAdminMemberIdAndDeletedAtIsNullOrderByIdAsc(Long branchAdminMemberId);
@@ -45,7 +45,7 @@ public interface BranchDataAccess extends JpaRepository<Branch, Long> {
                            and b.status = 'OPEN') as "reservationAvailable"
             from branch b
             where b.deleted_at is null
-              and b.status = 'OPEN'
+              and b.status in ('OPEN', 'CLOSED')
               and (:keyword is null or lower(b.branch_name) like concat('%', lower(cast(:keyword as text)), '%')
                    or lower(b.address) like concat('%', lower(cast(:keyword as text)), '%'))
               and (not :reservableOnly or exists (select 1 from space s where s.branch_id = b.branch_id
@@ -68,7 +68,7 @@ public interface BranchDataAccess extends JpaRepository<Branch, Long> {
             countQuery = """
             select count(*) from branch b
             where b.deleted_at is null
-              and b.status = 'OPEN'
+              and b.status in ('OPEN', 'CLOSED')
               and (:keyword is null or lower(b.branch_name) like concat('%', lower(cast(:keyword as text)), '%')
                    or lower(b.address) like concat('%', lower(cast(:keyword as text)), '%'))
               and (not :reservableOnly or exists (select 1 from space s where s.branch_id = b.branch_id
